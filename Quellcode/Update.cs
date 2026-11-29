@@ -444,51 +444,157 @@ static class UpdateCheck {
   return InstallBlocker()==ElevatedText;
  }
 
- // RDP Pilot mit normalen Rechten neu starten ("--aktualisieren"): mit dem Benutzerkonto der Windows-Oberfläche
- // (Token des Explorers, CreateProcessWithTokenW), nicht mit den eigenen Administratorrechten. Läuft auch die
- // Oberfläche erhöht, wird nichts gestartet (false). Der Aufrufer beendet sich danach; die neue Instanz installiert
- // ohne weitere Rückfrage und startet sich nie erneut um.
+ // RDP Pilot mit normalen Rechten neu starten ("--aktualisieren <ID> <Startzeit>"): Der Explorer der Windows-Oberfläche
+ // startet das Programm wie bei einem Doppelklick (IShellDispatch2.ShellExecute über das Desktop-Fenster), also mit
+ // dessen normalen Rechten. Kein Kopieren oder Verwenden fremder Token (bis 1.63 DuplicateTokenEx/CreateProcessWithTokenW;
+ // dieses Muster lösten Virenscanner bei einem anderen Programm als Fehlalarm aus, Vorgabe vom 29.11.2026).
+ // Gestartet wird nur, wenn die Oberfläche nachweislich mit normalen Rechten im eigenen Benutzerkonto läuft. Danach
+ // wartet diese Instanz höchstens 10 s, bis die neue läuft; erst dann true, und der Aufrufer beendet sich. Die neue
+ // Instanz installiert erst nach dem bestätigten Ende genau dieser Instanz (WaitForOldInstance) ohne weitere Rückfrage
+ // und startet sich nie erneut um.
  public static bool RestartUnelevated() {
-  IntPtr token=IntPtr.Zero;
   try {
-   if(ShellToken(out token)!=ShellRights.Normal)return false;
-   string exe=Application.ExecutablePath;
-   // eigene Prozess-ID und Startzeit mitgeben: die neue Instanz installiert erst, wenn genau diese Instanz beendet ist
-   string cmd="\""+exe+"\" --aktualisieren "+Process.GetCurrentProcess().Id+" "+OwnStartFileTime();
-   var si=new StartupInfo();
-   si.cb=Marshal.SizeOf(typeof(StartupInfo));
-   ProcessInfo pi;
-   if(!CreateProcessWithTokenW(token,0,exe,cmd,0,IntPtr.Zero,Path.GetDirectoryName(exe),ref si,out pi)) {
-    Log.Write("Update","Neustart mit normalen Rechten nicht möglich (Fehler "+Marshal.GetLastWin32Error()+").");
+   ShellRights rights=ShellRightsNow();
+   if(rights!=ShellRights.Normal) {
+    Log.Write("Update",rights==ShellRights.OtherUser
+     ?"Kein Neustart mit normalen Rechten – die Windows-Oberfläche gehört einem anderen Benutzerkonto."
+     :"Kein Neustart mit normalen Rechten – die Windows-Oberfläche läuft nicht nachweislich mit normalen Rechten.");
     return false;
    }
-   CloseHandle(pi.hThread);
-   CloseHandle(pi.hProcess);
-   Log.Write("Update","Mit normalen Rechten neu gestartet, um das Update zu installieren.");
-   return true;
+   long start=OwnStartFileTime();
+   if(start<=0) {
+    Log.Write("Update","Kein Neustart mit normalen Rechten – die Startzeit dieser Instanz ist nicht lesbar.");
+    return false;
+   }
+   string exe=Application.ExecutablePath;
+   int self=Process.GetCurrentProcess().Id;
+   // eigene Prozess-ID und Startzeit mitgeben: die neue Instanz installiert erst, wenn genau diese Instanz beendet ist
+   string args="--aktualisieren "+self.ToString(CultureInfo.InvariantCulture)+" "+start.ToString(CultureInfo.InvariantCulture);
+   DateTime requested=DateTime.Now.AddSeconds(-1);
+   ShellExecuteAsDesktop(exe,args,Path.GetDirectoryName(exe));
+   // Rückmeldung abwarten: läuft eine neue Instanz derselben EXE?
+   var timer=Stopwatch.StartNew();
+   while(timer.ElapsedMilliseconds<10000) {
+    if(NewInstanceRunning(exe,self,requested)) {
+     Log.Write("Update","Mit normalen Rechten neu gestartet, um das Update zu installieren.");
+     return true;
+    }
+    Thread.Sleep(200);
+   }
+   Log.Write("Update","Neustart mit normalen Rechten nicht bestätigt – keine neue Instanz innerhalb von 10 Sekunden.");
+   return false;
   } catch(Exception ex) {Log.Write("Update",ex);return false;}
-  finally {if(token!=IntPtr.Zero)CloseHandle(token);}
  }
 
- // Rechte der Windows-Oberfläche (Explorer): Normal = sie läuft mit normalen Rechten (es gibt sie also für dieses
- // Konto), Elevated = sie läuft eindeutig selbst erhöht (Benutzerkontensteuerung aus oder eingebautes Konto
- // "Administrator"), Unknown = nicht feststellbar (keine Oberfläche, kein Zugriff, Abfragefehler). Nur Elevated gibt
- // das Update mit Administratorrechten frei; Unknown sperrt es (fail-closed).
- // OtherUser = die Oberfläche gehört einem anderen Benutzerkonto (RDP Pilot wurde per UAC mit anderem Konto gestartet):
- // kein Neustart mit fremden Rechten, kein erhöhtes Update (OtherUserText).
+ // Läuft eine andere, nach requested gestartete Instanz derselben EXE?
+ static bool NewInstanceRunning(string exe,int self,DateTime requested) {
+  foreach(Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))) {
+   try {
+    if(p.Id==self||p.HasExited)continue;
+    if(p.StartTime<requested)continue;
+    if(String.Equals(p.MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase))return true;
+   } catch {}
+   finally {p.Dispose();}
+  }
+  return false;
+ }
+
+ // Programm über den Explorer der Windows-Oberfläche starten (läuft dann mit dessen Rechten, also normal):
+ // ShellWindows → Desktop-Fenster → IShellBrowser → aktive Ansicht → Hintergrund-Objekt → Application (IShellDispatch2)
+ // → ShellExecute. Auf einem eigenen STA-Thread, spätes Binden über IDispatch (ohne "dynamic", kein Zusatzverweis).
+ static void ShellExecuteAsDesktop(string file,string args,string dir) {
+  Exception error=null;
+  var t=new Thread(()=>{
+   try {ShellExecuteAsDesktopSta(file,args,dir);}
+   catch(Exception ex) {error=ex;}
+  });
+  t.SetApartmentState(ApartmentState.STA);
+  t.IsBackground=true;
+  t.Start();
+  if(!t.Join(15000))throw new TimeoutException("Der Explorer hat den Start nicht rechtzeitig angenommen.");
+  if(error!=null)throw error;
+ }
+
+ static void ShellExecuteAsDesktopSta(string file,string args,string dir) {
+  object windows=Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))); // ShellWindows
+  try {
+   object loc=0x0000; // CSIDL_DESKTOP
+   object root=null;  // VT_EMPTY
+   int hwnd;
+   object desktop=((IShellWindows)windows).FindWindowSW(ref loc,ref root,8 /* SWC_DESKTOP */,out hwnd,1 /* SWFO_NEEDDISPATCH */);
+   if(desktop==null)throw new InvalidOperationException("Desktop der Windows-Oberfläche nicht gefunden.");
+   var sidBrowser=new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"); // SID_STopLevelBrowser
+   var iidBrowser=typeof(IShellBrowser).GUID;
+   object browserObj=((IComServiceProvider)desktop).QueryService(ref sidBrowser,ref iidBrowser);
+   IShellView view;
+   ((IShellBrowser)browserObj).QueryActiveShellView(out view);
+   var iidDispatch=new Guid("00020400-0000-0000-C000-000000000046"); // IDispatch
+   object background;
+   view.GetItemObject(0 /* SVGIO_BACKGROUND */,ref iidDispatch,out background);
+   // IShellFolderViewDual.Application → IShellDispatch2.ShellExecute
+   object shell=background.GetType().InvokeMember("Application",System.Reflection.BindingFlags.GetProperty,null,background,null);
+   shell.GetType().InvokeMember("ShellExecute",System.Reflection.BindingFlags.InvokeMethod,null,shell,
+    new object[]{file,args,dir,"open",1 /* SW_SHOWNORMAL */});
+  } finally {Marshal.FinalReleaseComObject(windows);}
+ }
+
+ [ComImport,Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"),InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
+ interface IShellWindows {
+  [DispId(0x60020008)]
+  [return: MarshalAs(UnmanagedType.IDispatch)]
+  object FindWindowSW(ref object pvarLoc,ref object pvarLocRoot,int swClass,out int phwnd,int swfwOptions);
+ }
+
+ [ComImport,Guid("6D5140C1-7436-11CE-8034-00AA006009FA"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IComServiceProvider {
+  [return: MarshalAs(UnmanagedType.IUnknown)]
+  object QueryService(ref Guid guidService,ref Guid riid);
+ }
+
+ [ComImport,Guid("000214E2-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IShellBrowser {
+  void GetWindow(out IntPtr hwnd);                          // IOleWindow
+  void ContextSensitiveHelp(bool enter);
+  void InsertMenusSB(IntPtr a,IntPtr b);
+  void SetMenuSB(IntPtr a,IntPtr b,IntPtr c);
+  void RemoveMenusSB(IntPtr a);
+  void SetStatusTextSB(IntPtr a);
+  void EnableModelessSB(bool a);
+  void TranslateAcceleratorSB(IntPtr a,short b);
+  void BrowseObject(IntPtr a,uint b);
+  void GetViewStateStream(uint a,out IntPtr b);
+  void GetControlWindow(uint a,out IntPtr b);
+  void SendControlMsg(uint a,uint b,IntPtr c,IntPtr d,out IntPtr e);
+  void QueryActiveShellView(out IShellView view);
+ }
+
+ [ComImport,Guid("000214E3-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface IShellView {
+  void GetWindow(out IntPtr hwnd);                          // IOleWindow
+  void ContextSensitiveHelp(bool enter);
+  void TranslateAccelerator(IntPtr a);
+  void EnableModeless(bool a);
+  void UIActivate(uint a);
+  void Refresh();
+  void CreateViewWindow(IntPtr a,IntPtr b,IntPtr c,IntPtr d,out IntPtr e);
+  void DestroyViewWindow();
+  void GetCurrentInfo(IntPtr a);
+  void AddPropertySheetPages(uint a,IntPtr b,IntPtr c);
+  void SaveViewState();
+  void SelectItem(IntPtr a,uint b);
+  void GetItemObject(uint uItem,ref Guid riid,[MarshalAs(UnmanagedType.IDispatch)] out object ppv);
+ }
+
+ // Rechte der Windows-Oberfläche (Explorer): Normal = sie läuft mit normalen Rechten im eigenen Konto, Elevated = sie
+ // läuft eindeutig selbst erhöht (Benutzerkontensteuerung aus oder eingebautes Konto "Administrator"), Unknown = nicht
+ // feststellbar (keine Oberfläche, kein Zugriff, Abfragefehler), OtherUser = sie gehört einem anderen Benutzerkonto
+ // (RDP Pilot wurde per UAC mit anderem Konto gestartet). Nur Elevated gibt das Update mit Administratorrechten frei;
+ // Unknown und OtherUser sperren es (fail-closed).
  enum ShellRights {Normal,Elevated,Unknown,OtherUser}
 
+ // Das Token der Oberfläche wird nur gelesen (TOKEN_QUERY: Benutzer-SID und Erhöhung), nie kopiert oder verwendet.
  static ShellRights ShellRightsNow() {
-  IntPtr token;
-  ShellRights rights=ShellToken(out token);
-  if(token!=IntPtr.Zero)CloseHandle(token);
-  return rights;
- }
-
- // token: bei Normal ein primäres Token mit normalen Rechten (der Aufrufer gibt es mit CloseHandle frei), sonst Zero
- static ShellRights ShellToken(out IntPtr primary) {
-  primary=IntPtr.Zero;
-  IntPtr proc=IntPtr.Zero,shellToken=IntPtr.Zero,token=IntPtr.Zero;
+  IntPtr proc=IntPtr.Zero,token=IntPtr.Zero,buffer=IntPtr.Zero;
   try {
    IntPtr shell=GetShellWindow();
    if(shell==IntPtr.Zero)return ShellRights.Unknown;
@@ -497,26 +603,25 @@ static class UpdateCheck {
    if(shellPid==0)return ShellRights.Unknown;
    proc=OpenProcess(0x1000,false,shellPid); // PROCESS_QUERY_LIMITED_INFORMATION
    if(proc==IntPtr.Zero)return ShellRights.Unknown;
-   if(!OpenProcessToken(proc,0x000A,out shellToken)){shellToken=IntPtr.Zero;return ShellRights.Unknown;} // TOKEN_QUERY | TOKEN_DUPLICATE
-   // gehört die Oberfläche demselben Benutzerkonto? Sonst würde RDP Pilot im fremden Konto neu starten
-   using(var shellId=new System.Security.Principal.WindowsIdentity(shellToken))
+   if(!OpenProcessToken(proc,0x0008,out token)){token=IntPtr.Zero;return ShellRights.Unknown;} // TOKEN_QUERY
+   // Benutzer-SID der Oberfläche (TokenUser) mit dem eigenen Konto vergleichen
+   int len;
+   GetTokenInformation(token,1,IntPtr.Zero,0,out len);
+   if(len<=0||len>=4096)return ShellRights.Unknown;
+   buffer=Marshal.AllocHGlobal(len);
+   if(!GetTokenInformation(token,1,buffer,len,out len))return ShellRights.Unknown;
+   var shellSid=new System.Security.Principal.SecurityIdentifier(Marshal.ReadIntPtr(buffer));
    using(var own=System.Security.Principal.WindowsIdentity.GetCurrent()) {
-    if(shellId.User==null||own.User==null)return ShellRights.Unknown;
-    if(shellId.User!=own.User)return ShellRights.OtherUser;
+    if(own.User==null)return ShellRights.Unknown;
+    if(!shellSid.Equals(own.User))return ShellRights.OtherUser;
    }
-   int elevation,len;
-   if(!GetTokenInformation(shellToken,20,out elevation,4,out len))return ShellRights.Unknown; // TokenElevation
-   if(elevation!=0)return ShellRights.Elevated;
-   // TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID, Primary Token
-   if(!DuplicateTokenEx(shellToken,0x018B,IntPtr.Zero,2,1,out token)){token=IntPtr.Zero;return ShellRights.Unknown;}
-   if(!GetTokenInformation(token,20,out elevation,4,out len)||elevation!=0)return ShellRights.Unknown;
-   primary=token;
-   token=IntPtr.Zero;
-   return ShellRights.Normal;
+   int elevation;
+   if(!GetTokenInformation(token,20,out elevation,4,out len))return ShellRights.Unknown; // TokenElevation
+   return elevation!=0?ShellRights.Elevated:ShellRights.Normal;
   } catch {return ShellRights.Unknown;}
   finally {
+   if(buffer!=IntPtr.Zero)Marshal.FreeHGlobal(buffer);
    if(token!=IntPtr.Zero)CloseHandle(token);
-   if(shellToken!=IntPtr.Zero)CloseHandle(shellToken);
    if(proc!=IntPtr.Zero)CloseHandle(proc);
   }
  }
@@ -568,19 +673,6 @@ static class UpdateCheck {
   get {return IsElevated&&ShellRightsNow()==ShellRights.Elevated;}
  }
 
- [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
- struct StartupInfo {
-  public int cb;
-  public string lpReserved,lpDesktop,lpTitle;
-  public int dwX,dwY,dwXSize,dwYSize,dwXCountChars,dwYCountChars,dwFillAttribute,dwFlags;
-  public short wShowWindow,cbReserved2;
-  public IntPtr lpReserved2,hStdInput,hStdOutput,hStdError;
- }
- [StructLayout(LayoutKind.Sequential)]
- struct ProcessInfo {
-  public IntPtr hProcess,hThread;
-  public int dwProcessId,dwThreadId;
- }
  [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
  [DllImport("kernel32.dll",SetLastError=true)]
  static extern bool GetProcessTimes(IntPtr process,out long creation,out long exit,out long kernel,out long user);
@@ -590,12 +682,9 @@ static class UpdateCheck {
  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
  [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr process,uint access,out IntPtr token);
  [DllImport("advapi32.dll",SetLastError=true)]
- static extern bool DuplicateTokenEx(IntPtr existing,uint access,IntPtr attributes,int level,int type,out IntPtr token);
- [DllImport("advapi32.dll",SetLastError=true)]
  static extern bool GetTokenInformation(IntPtr token,int infoClass,out int info,int length,out int returned);
- [DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
- static extern bool CreateProcessWithTokenW(IntPtr token,int logonFlags,string application,string commandLine,
-  int creationFlags,IntPtr environment,string currentDirectory,ref StartupInfo startup,out ProcessInfo info);
+ [DllImport("advapi32.dll",SetLastError=true)]
+ static extern bool GetTokenInformation(IntPtr token,int infoClass,IntPtr info,int length,out int returned);
 
  // Läuft die EXE im Projektordner (Erstellen.bat daneben)?
  static bool InProjectFolder {get {return File.Exists(Path.Combine(Application.StartupPath,"Erstellen.bat"));}}

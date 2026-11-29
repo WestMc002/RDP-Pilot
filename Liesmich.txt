@@ -103,6 +103,10 @@ Gespeichert wird das unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.64  Update: Der Neustart mit normalen Rechten läuft jetzt über den Explorer (wie ein
+      Doppelklick) statt über eine Kopie seiner Berechtigung; das Token des Explorers wird
+      nur noch gelesen. Die alte Instanz beendet sich erst, wenn die neue gestartet ist
+      (höchstens 10 Sekunden), sonst kommt der Hinweis, RDP Pilot normal zu starten.
 1.63  Update: Vor dem Neustart mit normalen Rechten prüft RDP Pilot, ob die Windows-
       Oberfläche zum selben Benutzerkonto gehört; sonst wird nicht neu gestartet (Hinweis:
       in diesem Benutzerkonto normal starten). Die neu gestartete Instanz installiert
