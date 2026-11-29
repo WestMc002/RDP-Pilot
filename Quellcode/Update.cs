@@ -75,7 +75,7 @@ static class UpdateSettings {
   try {
    MoveOldSettings();
    if(!File.Exists(FilePath))return;
-   foreach(string line in File.ReadAllLines(FilePath,Encoding.UTF8)) {
+   foreach(string line in UpdateCheck.ReadLinesLimited(FilePath,1024*1024)) {
     int i=line.IndexOf('=');
     if(i<1)continue;
     string key=line.Substring(0,i).Trim(),value=line.Substring(i+1).Trim();
@@ -335,6 +335,21 @@ static class UpdateCheck {
  // Obergrenze für das Update-ZIP (RDP Pilot selbst ist unter 1 MB)
  const long MaxZip=64L*1024*1024;
 
+ // Textdatei mit Größengrenze lesen: einmal öffnen (FileShare.Read) und die Grenze beim Lesen durchsetzen, nicht
+ // erst die Größe prüfen und danach erneut öffnen. Zu groß: InvalidDataException. Zeilen wie File.ReadAllLines.
+ internal static string[] ReadLinesLimited(string path,int max) {
+  string text;
+  using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+   text=new UTF8Encoding(false).GetString(ReadLimited(fs,max));
+  if(text.Length>0&&text[0]=='\uFEFF')text=text.Substring(1);
+  var lines=new List<string>();
+  using(var reader=new StringReader(text)) {
+   string line;
+   while((line=reader.ReadLine())!=null)lines.Add(line);
+  }
+  return lines.ToArray();
+ }
+
  // Stream lesen, höchstens max Bytes – sonst Abbruch
  static byte[] ReadLimited(Stream stream,int max) {
   using(var ms=new MemoryStream()) {
@@ -410,11 +425,14 @@ static class UpdateCheck {
    ShellRights rights=ShellRightsNow();
    if(rights==ShellRights.Normal)return ElevatedText;      // mit normalen Rechten neu starten
    if(rights==ShellRights.Unknown)return UnclearText;     // ungeklärt: nicht erhöht installieren
+   if(rights==ShellRights.OtherUser)return OtherUserText; // anderes Konto: in diesem Konto normal starten
   }
   if(PendingRestore()!=null)return PendingText;
   return null;
  }
 
+ public const string OtherUserText=AppInfo.FullName+" läuft gerade mit Administratorrechten eines anderen Benutzerkontos. "+
+  "Bitte "+AppInfo.FullName+" in diesem Benutzerkonto normal starten und dann aktualisieren.";
  public const string UnclearText=AppInfo.FullName+" läuft gerade mit Administratorrechten, und es lässt sich nicht sicher feststellen, "+
   "ob dieses Konto auch normale Rechte hat. Bitte "+AppInfo.FullName+" normal starten und dann aktualisieren.";
  public const string ElevatedText=AppInfo.FullName+" läuft gerade mit Administratorrechten. Bitte "+AppInfo.FullName+" normal starten und dann aktualisieren.";
@@ -435,7 +453,8 @@ static class UpdateCheck {
   try {
    if(ShellToken(out token)!=ShellRights.Normal)return false;
    string exe=Application.ExecutablePath;
-   string cmd="\""+exe+"\" --aktualisieren";
+   // eigene Prozess-ID und Startzeit mitgeben: die neue Instanz installiert erst, wenn genau diese Instanz beendet ist
+   string cmd="\""+exe+"\" --aktualisieren "+Process.GetCurrentProcess().Id+" "+OwnStartFileTime();
    var si=new StartupInfo();
    si.cb=Marshal.SizeOf(typeof(StartupInfo));
    ProcessInfo pi;
@@ -455,7 +474,9 @@ static class UpdateCheck {
  // Konto), Elevated = sie läuft eindeutig selbst erhöht (Benutzerkontensteuerung aus oder eingebautes Konto
  // "Administrator"), Unknown = nicht feststellbar (keine Oberfläche, kein Zugriff, Abfragefehler). Nur Elevated gibt
  // das Update mit Administratorrechten frei; Unknown sperrt es (fail-closed).
- enum ShellRights {Normal,Elevated,Unknown}
+ // OtherUser = die Oberfläche gehört einem anderen Benutzerkonto (RDP Pilot wurde per UAC mit anderem Konto gestartet):
+ // kein Neustart mit fremden Rechten, kein erhöhtes Update (OtherUserText).
+ enum ShellRights {Normal,Elevated,Unknown,OtherUser}
 
  static ShellRights ShellRightsNow() {
   IntPtr token;
@@ -477,6 +498,12 @@ static class UpdateCheck {
    proc=OpenProcess(0x1000,false,shellPid); // PROCESS_QUERY_LIMITED_INFORMATION
    if(proc==IntPtr.Zero)return ShellRights.Unknown;
    if(!OpenProcessToken(proc,0x000A,out shellToken)){shellToken=IntPtr.Zero;return ShellRights.Unknown;} // TOKEN_QUERY | TOKEN_DUPLICATE
+   // gehört die Oberfläche demselben Benutzerkonto? Sonst würde RDP Pilot im fremden Konto neu starten
+   using(var shellId=new System.Security.Principal.WindowsIdentity(shellToken))
+   using(var own=System.Security.Principal.WindowsIdentity.GetCurrent()) {
+    if(shellId.User==null||own.User==null)return ShellRights.Unknown;
+    if(shellId.User!=own.User)return ShellRights.OtherUser;
+   }
    int elevation,len;
    if(!GetTokenInformation(shellToken,20,out elevation,4,out len))return ShellRights.Unknown; // TokenElevation
    if(elevation!=0)return ShellRights.Elevated;
@@ -491,6 +518,45 @@ static class UpdateCheck {
    if(token!=IntPtr.Zero)CloseHandle(token);
    if(shellToken!=IntPtr.Zero)CloseHandle(shellToken);
    if(proc!=IntPtr.Zero)CloseHandle(proc);
+  }
+ }
+
+ // Startzeit der eigenen Instanz als FILETIME (UTC), wie GetProcessTimes sie liefert; 0 = unbekannt
+ static long OwnStartFileTime() {
+  try {
+   long c,e,k,u;
+   using(var p=Process.GetCurrentProcess())
+    if(GetProcessTimes(p.Handle,out c,out e,out k,out u))return c;
+  } catch {}
+  return 0;
+ }
+
+ // "--aktualisieren": auf das bestätigte Ende der alten Instanz (Prozess-ID plus Startzeit) warten, höchstens
+ // timeoutMs. true = beendet (oder es läuft kein Prozess mehr mit dieser ID bzw. ein anderer mit anderer Startzeit);
+ // false = läuft noch oder nicht prüfbar – dann nicht installieren. RDP Pilot hat keine Einzelinstanz-Sperre.
+ public static bool WaitForOldInstance(int pid,long startTime,int timeoutMs) {
+  if(pid<=0||startTime<=0)return false;
+  var until=DateTime.UtcNow.AddMilliseconds(timeoutMs);
+  while(true) {
+   IntPtr h=OpenProcess(0x00101000,false,(uint)pid); // SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+   if(h==IntPtr.Zero) {
+    int err=Marshal.GetLastWin32Error();
+    if(err==87)return true;                    // ERROR_INVALID_PARAMETER: kein Prozess mit dieser ID mehr
+    // anderer Fehler (z. B. kein Zugriff): Fehlen des Prozesses ist trotzdem ein sicherer Beweis
+    try {if(!Process.GetProcesses().Any(x=>x.Id==pid))return true;} catch {}
+    if(DateTime.UtcNow>=until)return false;    // nicht prüfbar
+    System.Threading.Thread.Sleep(250);
+    continue;
+   }
+   try {
+    long c,e,k,u;
+    if(!GetProcessTimes(h,out c,out e,out k,out u))return false;
+    if(c!=startTime)return true;               // ID neu vergeben: die alte Instanz ist beendet
+    int left=(int)Math.Max(0,(until-DateTime.UtcNow).TotalMilliseconds);
+    uint r=WaitForSingleObject(h,(uint)left);
+    if(r==0)return true;                       // WAIT_OBJECT_0: beendet
+    return false;                              // Zeitüberschreitung oder Fehler
+   } finally {CloseHandle(h);}
   }
  }
 
@@ -516,6 +582,9 @@ static class UpdateCheck {
   public int dwProcessId,dwThreadId;
  }
  [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+ [DllImport("kernel32.dll",SetLastError=true)]
+ static extern bool GetProcessTimes(IntPtr process,out long creation,out long exit,out long kernel,out long user);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle,uint milliseconds);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd,out uint pid);
  [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,uint pid);
  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -884,8 +953,7 @@ static class UpdateCheck {
  static MarkerKind ReadMarker(string dir) {
   try {
    string marker=Path.Combine(dir,PendingMarker);
-   if(new FileInfo(marker).Length>4096)return MarkerKind.Unknown;
-   var lines=File.ReadAllLines(marker,Encoding.UTF8).Select(l=>l.Trim().TrimStart('\uFEFF')).Where(l=>l.Length>0).ToList();
+   var lines=ReadLinesLimited(marker,4096).Select(l=>l.Trim().TrimStart('\uFEFF')).Where(l=>l.Length>0).ToList();
    string alt=Path.Combine(dir,"Alt");
    if(lines.Count==2&&lines[0]==JournalFormat&&String.Equals(lines[1],alt,StringComparison.OrdinalIgnoreCase))return MarkerKind.Format2;
    if(lines.Count==1&&String.Equals(lines[0],alt,StringComparison.OrdinalIgnoreCase))return MarkerKind.Legacy;
@@ -903,8 +971,9 @@ static class UpdateCheck {
   var kind=ReadMarker(dir);
   if(kind==MarkerKind.Unknown)return false;
   string journal=Path.Combine(dir,"Wiederherstellung.txt");
-  if(!File.Exists(journal)||new FileInfo(journal).Length>64*1024)return false;
-  string[] lines=File.ReadAllLines(journal,Encoding.UTF8);
+  if(!File.Exists(journal))return false;
+  string[] lines;
+  try {lines=ReadLinesLimited(journal,64*1024);} catch {return false;}
   if(lines.Length<2||!lines[0].StartsWith("RDP Pilot ",StringComparison.Ordinal)||!lines[0].EndsWith(" - Wiederherstellungsjournal",StringComparison.Ordinal))return false;
   bool format2=kind==MarkerKind.Format2;
   bool format155=!format2&&lines.Contains("Bereit");
@@ -1011,8 +1080,8 @@ static class UpdateCheck {
   try {
    if(ReadMarker(dir)!=MarkerKind.Legacy)return false;
    string journal=Path.Combine(dir,"Wiederherstellung.txt");
-   if(!File.Exists(journal)||new FileInfo(journal).Length>64*1024)return false;
-   return !File.ReadAllLines(journal,Encoding.UTF8).Contains("Bereit");
+   if(!File.Exists(journal))return false;
+   return !ReadLinesLimited(journal,64*1024).Contains("Bereit");
   } catch {return false;}
  }
  public const string ReinstallText=PendingText+" Es stammt von einer älteren Version, deren Sicherungen keine Prüfsumme haben. "+
@@ -1780,6 +1849,21 @@ try {
 $ErrorActionPreference = 'Stop'
 # Regex auf fremde Daten (Journal, Manifest, Ordnernamen) mit Zeitlimit 250 ms; setzt $Matches beim Aufrufer.
 # Zeitueberschreitung = nicht eindeutig pruefbar: Abbruch (Ablehnung)
+# Textdatei mit Groessengrenze: einmal oeffnen (FileShare.Read), hoechstens max Bytes lesen; mehr = Abbruch
+function Read-Lines([string]$path, [int]$max) {
+  $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+  try {
+    $b = New-Object byte[] ($max + 1)
+    $n = 0
+    while ($n -lt $b.Length) { $k = $fs.Read($b, $n, $b.Length - $n); if ($k -le 0) { break }; $n += $k }
+  } finally { $fs.Dispose() }
+  if ($n -gt $max) { throw ('Die Datei ist zu gross: ' + $path) }
+  $text = (New-Object System.Text.UTF8Encoding($false)).GetString($b, 0, $n).TrimStart([char]0xFEFF).Replace([string][char]13, '')
+  $parts = $text.Split([char]10)
+  if ($parts.Length -gt 0 -and $parts[$parts.Length - 1] -eq '') { $parts = $parts[0..($parts.Length - 2)] }
+  if ($text.Length -eq 0) { $parts = @() }
+  return ,([string[]]$parts)
+}
 function Test-Rx([string]$s, [string]$p, [switch]$i) {
   $o = [System.Text.RegularExpressions.RegexOptions]::None
   if ($i) { $o = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
@@ -1874,9 +1958,9 @@ try {
   $noRestart = $true
   $markerFile = Join-Path $Work 'Wiederherstellung-offen'
   Assert-Protected $markerFile
-  if ((Get-Item -LiteralPath $markerFile).Length -gt 4096) { throw 'Der Status ist zu gross.' }
   $altDir = Join-Path $Work 'Alt'
-  $mlines = @([System.IO.File]::ReadAllLines($markerFile) | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) } | Where-Object { $_.Length -gt 0 })
+  $mraw = Read-Lines $markerFile 4096
+  $mlines = @($mraw | ForEach-Object { $_.Trim().TrimStart([char]0xFEFF) } | Where-Object { $_.Length -gt 0 })
   if ($mlines.Count -eq 2 -and $mlines[0] -ceq 'Journalformat 2' -and $mlines[1] -eq $altDir) { $format2 = $true }
   elseif ($mlines.Count -eq 1 -and $mlines[0] -eq $altDir) { $format2 = $false }
   else { throw 'Der Status ist nicht lesbar.' }
@@ -1884,10 +1968,9 @@ try {
   $keywords = '^(Bereit$|Journalformat 2$|Geplant |Vorher |Ersetzt )'
   if (-not (Test-Path -LiteralPath $journal -PathType Leaf)) { throw 'Das Wiederherstellungsjournal fehlt.' }
   Assert-Protected $journal
-  if ((Get-Item -LiteralPath $journal).Length -gt 65536) { throw 'Das Wiederherstellungsjournal ist zu gross.' }
   if (Test-Path -LiteralPath $altDir) { Assert-Protected $altDir }
   $workTrusted = $true
-  $lines = [System.IO.File]::ReadAllLines($journal)
+  $lines = Read-Lines $journal 65536
   if ($lines.Count -lt 2 -or -not $lines[0].StartsWith('RDP Pilot ') -or -not $lines[0].EndsWith(' - Wiederherstellungsjournal')) { throw 'Das Journal ist nicht lesbar.' }
   $format155 = (-not $format2) -and ($lines -ccontains 'Bereit')
   $withHash = $format2 -or $format155

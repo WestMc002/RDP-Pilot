@@ -49,6 +49,14 @@ static class Program {
   if(args.Length>0&&args[0].Equals("--aktualisieren",StringComparison.OrdinalIgnoreCase)) {
    MainForm.InstallNow=true;
    args=args.Skip(1).ToArray();
+   // Prozess-ID und Startzeit der alten Instanz (ohne sie wird nicht installiert)
+   int pid;long start;
+   if(args.Length>=2&&UpdateCheck.Rx(args[0],"^[0-9]{1,10}$").Success&&UpdateCheck.Rx(args[1],"^[0-9]{1,19}$").Success&&
+      Int32.TryParse(args[0],out pid)&&Int64.TryParse(args[1],out start)) {
+    MainForm.OldPid=pid;
+    MainForm.OldStart=start;
+    args=args.Skip(2).ToArray();
+   }
   }
   // Screenshots mit Beispieldaten (hell und dunkel) für GitHub, z. B. aus der Erstellen.bat
   if(args.Length>0&&args[0].Equals("--screenshots",StringComparison.OrdinalIgnoreCase)) {

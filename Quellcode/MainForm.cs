@@ -80,6 +80,9 @@ public class MainForm:Form {
  // "--aktualisieren": RDP Pilot lief mit Administratorrechten und hat sich für das Update mit normalen Rechten neu
  // gestartet – gleich prüfen und ohne weitere Rückfrage installieren (Fehler werden gemeldet, nie ein weiterer Neustart)
  public static bool InstallNow;
+ // alte Instanz (Prozess-ID und Startzeit), die sich für "--aktualisieren" beendet hat
+ public static int OldPid;
+ public static long OldStart;
  public static string UpdateAttempt; // Versuchskennung aus --nach-update (ab 1.56), sonst null
  ModernSelect select=new ModernSelect();
  MonitorMap map=new MonitorMap();
@@ -505,6 +508,14 @@ public class MainForm:Form {
   autoUpdateRetry.Tick+=(s,a)=>{autoUpdateRetry.Stop();TryAutoUpdate();};
   if(InstallNow) {
    BeginInvoke(new Action(async ()=>{
+    // erst installieren, wenn die alte Instanz mit Administratorrechten nachweislich beendet ist
+    bool ended=await Task.Run(()=>UpdateCheck.WaitForOldInstance(OldPid,OldStart,30000));
+    if(!ended) {
+     Log.Write("Update","Neustart mit normalen Rechten: Ende der alten Instanz (Prozess "+OldPid+") nicht bestätigt, nicht installiert.");
+     MessageBox.Show(this,"Update nicht installiert – die bisherige Instanz von "+AppInfo.FullName+" läuft noch oder ließ sich nicht prüfen. "+
+      "Bitte "+AppInfo.FullName+" schließen und dann erneut aktualisieren.",AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+     return;
+    }
     await CheckForUpdates(true);
     if(update!=null)await InstallUpdate(true,true);
    }));

@@ -103,6 +103,12 @@ Gespeichert wird das unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.63  Update: Vor dem Neustart mit normalen Rechten prüft RDP Pilot, ob die Windows-
+      Oberfläche zum selben Benutzerkonto gehört; sonst wird nicht neu gestartet (Hinweis:
+      in diesem Benutzerkonto normal starten). Die neu gestartete Instanz installiert
+      erst, wenn die alte nachweislich beendet ist (Prozess-ID und Startzeit, höchstens
+      30 Sekunden). Status, Journal und Einstellungen werden mit einem Zugriff und
+      begrenzt gelesen.
 1.62  Update: Mit Administratorrechten wird nur dann ohne Neustart aktualisiert, wenn
       eindeutig feststeht, dass die Windows-Oberfläche selbst erhöht läuft; lässt sich das
       nicht feststellen, wird nicht aktualisiert (Hinweis: normal starten). Das stille
