@@ -103,6 +103,8 @@ Gespeichert wird das unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.66  Keine Programmänderungen. Neu veröffentlicht, damit sich der Neustart mit
+      normalen Rechten über den Explorer (seit 1.64) bei einem Update ausprobieren lässt.
 1.64  Update: Der Neustart mit normalen Rechten läuft jetzt über den Explorer (wie ein
       Doppelklick) statt über eine Kopie seiner Berechtigung; das Token des Explorers wird
       nur noch gelesen. Die alte Instanz beendet sich erst, wenn die neue gestartet ist
