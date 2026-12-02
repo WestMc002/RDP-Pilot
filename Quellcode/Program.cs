@@ -60,6 +60,7 @@ static class Program {
   }
   // Screenshots mit Beispieldaten (hell und dunkel) für GitHub, z. B. aus der Erstellen.bat
   if(args.Length>0&&args[0].Equals("--screenshots",StringComparison.OrdinalIgnoreCase)) {
+   Texte.Language=UiLanguage.DE; // Screenshots für GitHub bleiben deutsch
    Ui.Init();
    UpdateCheck.Disabled=true; // keine Update-Prüfung bei den Screenshots
    string outDir=args.Length>1?args[1]:Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Screenshots");
@@ -69,11 +70,23 @@ static class Program {
   string monitorArg=args.Length>1&&!args[1].StartsWith("/")&&!args[1].StartsWith("-")?args[1]:null;
   bool connect=args.Any(a=>a.Equals("/connect",StringComparison.OrdinalIgnoreCase)||a.Equals("-connect",StringComparison.OrdinalIgnoreCase));
   bool backup=args.Any(a=>a.Equals("/backup",StringComparison.OrdinalIgnoreCase)||a.Equals("-backup",StringComparison.OrdinalIgnoreCase));
+  // Sprache der Oberfläche (Einstellung "Sprache": Automatisch, Deutsch oder English); Vorschaubilder deutsch
+  if(file=="--preview")Texte.Language=UiLanguage.DE;
+  else {UpdateSettings.Load();Texte.Language=UpdateSettings.Language;}
   if(file!=null&&monitorArg!=null)return CommandLine(file,monitorArg,connect,backup);
   Ui.Init();
   if(file=="--preview")return Preview();
-  try {Application.Run(new MainForm(file));}
-  catch(Exception e){MessageBox.Show(e.Message,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
+  try {
+   // Nach dem Wechsel der Sprache im Info-Fenster öffnet sich das Hauptfenster neu in der neuen Sprache
+   while(true) {
+    var form=new MainForm(file);
+    Application.Run(form);
+    if(!form.ReopenForLanguage)break;
+    file=form.ReopenFile;
+    MainForm.PrepareReopen(form);
+   }
+  }
+  catch(Exception e){MessageBox.Show(Texte.Message(e),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Error);return 1;}
   return 0;
  }
 
@@ -113,13 +126,13 @@ static class Program {
 
  static int CommandLine(string file,string monitorArg,bool connect,bool backup) {
   try {
-   if(!File.Exists(file))throw new Exception("RDP-Datei nicht gefunden: "+file);
+   if(!File.Exists(file))throw Texte.Error(TextId.RdpFileNotFound,file);
    var monitors=Monitors.Load();
    var selection=new System.Collections.Generic.List<MonitorInfo>();
    foreach(string part in monitorArg.Split(new[]{',',';','+'},StringSplitOptions.RemoveEmptyEntries)) {
     int nr;
     if(!Int32.TryParse(part.Trim(),out nr)||nr<1||nr>monitors.Count)
-     throw new Exception("Monitor "+part.Trim()+" existiert nicht (vorhanden: 1-"+monitors.Count+").");
+     throw Texte.Error(TextId.MonitorNotExisting,part.Trim(),monitors.Count);
     var m=monitors[nr-1];
     if(!selection.Contains(m))selection.Add(m);
    }
@@ -137,13 +150,13 @@ static class Program {
     // Ziel abbrechen (Rückgabewert 1)
     var fresh=RdpLaunch.Read(rdp.Path,out problem);
     if(problem!=null)throw new Exception(problem);
-    if(fresh.SettingsSignature!=settings)throw new Exception("„"+Path.GetFileNameWithoutExtension(rdp.Path)+"“ wurde während des Speicherns von einem anderen Programm geändert. Nicht verbunden.");
+    if(fresh.SettingsSignature!=settings)throw Texte.Error(TextId.ChangedWhileSaving,Path.GetFileNameWithoutExtension(rdp.Path));
     RdpLaunch.Start(fresh,null);
    }
    return 0;
   } catch(Exception e) {
    Ui.Init(); // Meldung im Programmdesign
-   MessageBox.Show(e.Message,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Error);
+   MessageBox.Show(Texte.Message(e),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Error);
    return 1;
   }
  }

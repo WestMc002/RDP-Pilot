@@ -39,7 +39,7 @@ public static class RdpLaunch {
  public static RdpFile Read(string path,out string problem) {
   var fresh=RdpFile.Load(path);
   string key=fresh.AmbiguousKey();
-  problem=key==null?null:"„"+Path.GetFileNameWithoutExtension(path)+"“ enthält den Eintrag „"+key+"“ mehrfach – unklar, wohin verbunden würde. Bitte die Datei bereinigen.";
+  problem=key==null?null:Texte.Get(TextId.DuplicateKey,Path.GetFileNameWithoutExtension(path),key);
   return fresh;
  }
 
@@ -65,7 +65,7 @@ public class MonitorInfo {
  public Rectangle Bounds;
  public bool Primary;
  public override string ToString() {
-  return "Monitor "+Nr+": "+Bounds.Width+" x "+Bounds.Height+(Primary?" (primär)":"");
+  return Texte.Get(TextId.MonitorDesc,Nr,Bounds.Width,Bounds.Height,Primary?Texte.Get(TextId.PrimaryMark):"");
  }
 }
 
@@ -163,7 +163,7 @@ public class RdpFile {
 
  // Die Datei wurde seit dem Laden von außen geändert
  public sealed class ChangedOnDiskException:IOException {
-  public ChangedOnDiskException():base("Die Datei wurde seit dem Laden von einem anderen Programm geändert."){}
+  public ChangedOnDiskException():base(Texte.German(TextId.ChangedOnDisk)){}
  }
 
  // Netzwerkpfad (\\server\freigabe\… oder verbundenes Netzlaufwerk)? Ermittelt ohne Zugriff auf das Netz,
@@ -215,7 +215,7 @@ public class RdpFile {
  }
 
  public static RdpFile Load(string path) {
-  if(!IsRdp(path))throw new InvalidDataException("Keine RDP-Datei (.rdp): "+System.IO.Path.GetFileName(path));
+  if(!IsRdp(path))throw Texte.DataError(TextId.NoRdpFile,System.IO.Path.GetFileName(path));
   var file=new RdpFile{Path=path};
   byte[] bytes=ReadLimited(path);
   file.loadedHash=Hash(bytes);
@@ -269,7 +269,7 @@ public class RdpFile {
    int n;
    while((n=s.Read(buf,0,buf.Length))>0) {
     ms.Write(buf,0,n);
-    if(ms.Length>MaxSize)throw new InvalidDataException("Die Datei ist zu groß für eine RDP-Datei (über "+(MaxSize/1024)+" KB).");
+    if(ms.Length>MaxSize)throw Texte.DataError(TextId.TooLarge,MaxSize/1024);
    }
    return ms.ToArray();
   }
@@ -291,7 +291,7 @@ public class RdpFile {
   string id=Hash(Encoding.UTF8.GetBytes(System.IO.Path.GetFullPath(path).ToUpperInvariant())).Substring(0,24);
   var m=new System.Threading.Mutex(false,@"Local\RDP-Pilot-Datei-"+id);
   try {
-   if(!m.WaitOne(5000)){m.Dispose();throw new IOException("Die Datei wird gerade von einem anderen RDP-Pilot-Fenster gespeichert.");}
+   if(!m.WaitOne(5000)){m.Dispose();throw new IOException(Texte.German(TextId.SavingElsewhere));}
   } catch(System.Threading.AbandonedMutexException){}
   return m;
  }
@@ -310,7 +310,7 @@ public class RdpFile {
    if(File.Exists(target)) {
     try {File.Replace(temp,target,null,true);}
     catch(PlatformNotSupportedException) {
-     throw new IOException("Dieses Laufwerk kann die Datei nicht sicher in einem Schritt ersetzen. Es wurde nichts geändert.");
+     throw new IOException(Texte.German(TextId.NoAtomicReplace));
     }
    } else File.Move(temp,target);
   } finally {
@@ -324,7 +324,7 @@ public class RdpFile {
  // Grenze des Konfliktschutzes: Gegen Programme, die die Datei ohne Sperre schreiben, bleibt zwischen der letzten
  // Prüfung und dem Austausch ein sehr kurzes Zeitfenster; ihre Änderung kann dann verloren gehen.
  public static void ReplaceWith(string target,string source,RdpFile expected) {
-  if(!IsRdp(target))throw new InvalidDataException("Keine RDP-Datei (.rdp): "+System.IO.Path.GetFileName(target));
+  if(!IsRdp(target))throw Texte.DataError(TextId.NoRdpFile,System.IO.Path.GetFileName(target));
   byte[] bytes=ReadLimited(source);
   using(var m=SaveLock(target)) {
    try {
@@ -342,7 +342,7 @@ public class RdpFile {
  // Die neue Fassung entsteht erst vollständig als Hilfsdatei im selben Ordner und ersetzt dann das Original
  // in einem Schritt – ein Abbruch beim Schreiben hinterlässt keine halbe Datei.
  public bool Save(bool createBackup) {
-  if(!IsRdp(Path))throw new InvalidDataException("Keine RDP-Datei (.rdp): "+System.IO.Path.GetFileName(Path));
+  if(!IsRdp(Path))throw Texte.DataError(TextId.NoRdpFile,System.IO.Path.GetFileName(Path));
   byte[] bytes=ToBytes();
   bool created=false;
   using(var m=SaveLock(Path)) {
@@ -437,7 +437,7 @@ public class RdpFile {
     if(Int32.TryParse(part.Trim(),out id)&&!monitors.Any(m=>m.Id==id))missing++;
    }
    if(missing==0)return null;
-   return missing==1?"einen Bildschirm eingestellt, der gerade nicht angeschlossen ist":missing+" Bildschirme eingestellt, die gerade nicht angeschlossen sind";
+   return missing==1?Texte.Get(TextId.MissingOne):Texte.Get(TextId.MissingMany,missing);
   }
   // Ein Monitor im Vollbild: Position laut winposstr
   if(Get("screen mode id")!="2")return null;
@@ -446,7 +446,7 @@ public class RdpFile {
   string[] p=wp.Split(',');
   int x,y;
   if(p.Length>=6&&Int32.TryParse(p[2].Trim(),out x)&&Int32.TryParse(p[3].Trim(),out y)&&!monitors.Any(m=>m.Bounds.Contains(x+10,y+10)))
-   return "einen Bildschirm eingestellt, der gerade nicht angeschlossen ist";
+   return Texte.Get(TextId.MissingOne);
   return null;
  }
 
@@ -547,7 +547,7 @@ public class RdpFile {
    return sb.ToString();
   };
   string text=String.Join("\n",shortList.ToArray());
-  if(hidden>0)text+="\n… und "+hidden+(hidden==1?" weitere Änderung":" weitere Änderungen")+" (siehe „Alle Änderungen“)";
+  if(hidden>0)text+=hidden==1?Texte.Get(TextId.MoreChangesOne):Texte.Get(TextId.MoreChanges,hidden);
   return text;
  }
 
@@ -566,27 +566,27 @@ public class RdpFile {
  static string Value(string line){string[] p=line.Split(new[]{':'},3);return p.Length==3?p[2]:"";}
  static string TypeOf(string line){string[] p=line.Split(new[]{':'},3);return p.Length>=2?p[1].Trim().ToLowerInvariant():"";}
  static string Describe(List<string> lines,bool showType,int max) {
-  if(lines.Count==0)return "(fehlt)";
-  return String.Join(" | ",lines.Select(l=>(showType?"Typ "+(TypeOf(l).Length>0?TypeOf(l):"(leer)")+" ":"")+Shorten(Value(l),max)).ToArray());
+  if(lines.Count==0)return Texte.Get(TextId.ValueMissing);
+  return String.Join(" | ",lines.Select(l=>(showType?Texte.Get(TextId.TypePrefix,TypeOf(l).Length>0?TypeOf(l):Texte.Get(TextId.ValueEmpty)):"")+Shorten(Value(l),max)).ToArray());
  }
- static string Shorten(string s,int max){return s.Length>max?s.Substring(0,max-1)+"…":(s.Length>0?s:"(leer)");}
+ static string Shorten(string s,int max){return s.Length>max?s.Substring(0,max-1)+"…":(s.Length>0?s:Texte.Get(TextId.ValueEmpty));}
  static string TargetLabel(string key) {
   switch(key) {
-   case "full address":return "Server";
-   case "alternate full address":return "Alternative Adresse";
-   case "server port":return "Port";
-   case "username":return "Benutzer";
-   case "gatewayhostname":return "Gateway";
+   case "full address":return Texte.Get(TextId.LabelServer);
+   case "alternate full address":return Texte.Get(TextId.LabelAltAddress);
+   case "server port":return Texte.Get(TextId.LabelPort);
+   case "username":return Texte.Get(TextId.LabelUser);
+   case "gatewayhostname":return Texte.Get(TextId.LabelGateway);
    default:return key;
   }
  }
 
  // Ziel in Worten, z. B. "server.firma.de · max (über Gateway rdgw.firma.de)"
  public string DescribeTarget() {
-  string text=Server.Length>0?Server:"(kein Server)";
+  string text=Server.Length>0?Server:Texte.Get(TextId.NoServer);
   if(User.Length>0)text+=" · "+User;
   string gw=Get("gatewayhostname");
-  if(!String.IsNullOrEmpty(gw))text+=" (über Gateway "+gw+")";
+  if(!String.IsNullOrEmpty(gw))text+=Texte.Get(TextId.ViaGateway,gw);
   return text;
  }
 

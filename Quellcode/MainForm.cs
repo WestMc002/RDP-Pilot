@@ -84,10 +84,18 @@ public class MainForm:Form {
  public static int OldPid;
  public static long OldStart;
  public static string UpdateAttempt; // Versuchskennung aus --nach-update (ab 1.56), sonst null
+ // Wechsel der Sprache im Info-Fenster: Das Hauptfenster schließt sich und Program öffnet es neu in der neuen Sprache
+ // (mit derselben Verbindung, an derselben Stelle, mit der schon gefundenen neuen Version und wieder offenem Info-Fenster)
+ public bool ReopenForLanguage;
+ public string ReopenFile;
+ static bool reopened;
+ static Rectangle reopenBounds;
+ static FormWindowState reopenState;
+ static UpdateInfo reopenUpdate;
  ModernSelect select=new ModernSelect();
  MonitorMap map=new MonitorMap();
- ModernCheck resolution=new ModernCheck("Auflösung an den Monitor anpassen (nur bei einem Monitor)");
- ModernCheck backupCheck=new ModernCheck("Sicherung erstellen (.rdp.bak)");
+ ModernCheck resolution=new ModernCheck(Texte.Get(TextId.ResolutionCheck));
+ ModernCheck backupCheck=new ModernCheck(Texte.Get(TextId.BackupCheck));
  InfoBar info=new InfoBar();
  Label connectionInfo=new Label(),selectionInfo=new Label();
  ModernButton connect,save,start,restore,openFolder,browse,identify;
@@ -115,35 +123,35 @@ public class MainForm:Form {
   AutoScaleMode=AutoScaleMode.None;Font=Ui.UiFont;BackColor=Ui.Bg;ForeColor=Ui.TextColor;
   StartPosition=FormStartPosition.CenterScreen;AllowDrop=true;KeyPreview=true;
 
-  connect=new ModernButton("Speichern & verbinden",ButtonKind.Primary,"");
-  save=new ModernButton("Speichern",ButtonKind.Secondary,"");
-  start=new ModernButton("Nur verbinden",ButtonKind.Secondary,"");
-  restore=new ModernButton("Original wiederherstellen",ButtonKind.Secondary,"");
-  openFolder=new ModernButton("Ordner öffnen",ButtonKind.Secondary,"");
-  browse=new ModernButton("Andere Datei …",ButtonKind.Ghost,"");
-  identify=new ModernButton("Identifizieren",ButtonKind.Ghost,"\uE7F4");
+  connect=new ModernButton(Texte.Get(TextId.SaveConnect),ButtonKind.Primary,"");
+  save=new ModernButton(Texte.Get(TextId.Save),ButtonKind.Secondary,"");
+  start=new ModernButton(Texte.Get(TextId.ConnectOnly),ButtonKind.Secondary,"");
+  restore=new ModernButton(Texte.Get(TextId.RestoreOriginal),ButtonKind.Secondary,"");
+  openFolder=new ModernButton(Texte.Get(TextId.OpenFolder),ButtonKind.Secondary,"");
+  browse=new ModernButton(Texte.Get(TextId.OtherFile),ButtonKind.Ghost,"");
+  identify=new ModernButton(Texte.Get(TextId.Identify),ButtonKind.Ghost,"\uE7F4");
   foreach(var b in new[]{browse,identify}){b.Height=Ui.Px(32);b.Margin=new Padding(0);}
   openFolder.Margin=new Padding(0);
 
   // Kopfbereich
-  header=new HeaderPanel{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(12)),Title=AppInfo.Product,Subtitle="RDP-Sitzungen auf den richtigen Monitor lenken",Badge="Version "+AppInfo.Version};
+  header=new HeaderPanel{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(12)),Title=AppInfo.Product,Subtitle=Texte.Get(TextId.AppDescription),Badge=Texte.Get(TextId.VersionX,AppInfo.Version)};
   header.Logo=LoadBitmap("AppIcon.png");
   header.Controls.Add(openFolder);
   header.Resize+=(s,e)=>openFolder.Location=new Point(header.Width-openFolder.Width,(header.Height-openFolder.Height)/2);
 
   // Karte Verbindung
   var connectionCard=new Card{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(14)),Padding=new Padding(Ui.Px(8))};
-  var connectionHead=MakeHead("Verbindung",connectionInfo,new Control[]{browse});
+  var connectionHead=MakeHead(Texte.Get(TextId.HeadConnection),connectionInfo,new Control[]{browse});
   var selectHost=new Panel{Dock=DockStyle.Fill,BackColor=Ui.Surface,Padding=new Padding(Ui.Px(8),Ui.Px(2),Ui.Px(8),Ui.Px(8))};
-  select.Dock=DockStyle.Top;select.Placeholder="Keine .rdp-Datei gefunden – über „Andere Datei …“ auswählen";
+  select.Dock=DockStyle.Top;select.Placeholder=Texte.Get(TextId.SelectPlaceholder);
   selectHost.Controls.Add(select);
   connectionCard.Controls.Add(selectHost);connectionCard.Controls.Add(connectionHead);selectHost.BringToFront();
 
   // Karte Monitore
   var monitorCard=new Card{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(14)),Padding=new Padding(Ui.Px(8))};
   // Unauffälliger Link für den Support: Monitor-IDs der Remotedesktopverbindung
-  ids=new FaintLink("IDs anzeigen");
-  var monitorHead=MakeHead("Monitore",selectionInfo,new Control[]{identify,ids});
+  ids=new FaintLink(Texte.Get(TextId.ShowIds));
+  var monitorHead=MakeHead(Texte.Get(TextId.HeadMonitors),selectionInfo,new Control[]{identify,ids});
   var monitorFoot=new Panel{Dock=DockStyle.Bottom,Height=Ui.Px(44),BackColor=Ui.Surface,Padding=new Padding(Ui.Px(10),0,0,Ui.Px(4))};
   resolution.Location=new Point(Ui.Px(10),(Ui.Px(40)-resolution.Height)/2);
   resolution.Checked=true;
@@ -171,7 +179,7 @@ public class MainForm:Form {
 
   footer=new FooterPanel{Dock=DockStyle.Fill,Margin=new Padding(0)};
   footer.Text="© "+DateTime.Now.Year+" · "+AppInfo.FullName;
-  header.BadgeClick+=(s,e)=>AboutDialog.ShowFor(this,folder);
+  header.BadgeClick+=(s,e)=>ShowAbout();
 
   // Hinweisleiste bei neuer Version (nur sichtbar, wenn es eine gibt)
   updateBar=new UpdateBar{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(12)),Visible=false};
@@ -208,6 +216,12 @@ public class MainForm:Form {
   ClientSize=new Size(width,Math.Min(fixedHeight+mapHeight,work.Height-Ui.Px(40)));
   int chrome=Height-ClientSize.Height;
   MinimumSize=new Size(Math.Min(Ui.Px(820),work.Width),Math.Min(fixedHeight+Ui.Px(160)+chrome,work.Height));
+  // nach dem Wechsel der Sprache an derselben Stelle wie vorher
+  if(reopened&&!reopenBounds.IsEmpty) {
+   StartPosition=FormStartPosition.Manual;
+   Bounds=reopenBounds;
+   if(reopenState==FormWindowState.Maximized)WindowState=FormWindowState.Maximized;
+  }
 
   // Ereignisse
   select.SelectedIndexChanged+=(s,e)=>LoadCurrent();
@@ -231,20 +245,20 @@ public class MainForm:Form {
 
   // Hilfetexte bei Mouseover
   tips=new ModernToolTip{AutoPopDelay=15000,InitialDelay=400,ReshowDelay=150,ShowAlways=true};
-  tips.SetToolTip(ids,"Monitor-IDs der Remotedesktopverbindung (für den Support)");
-  tips.SetToolTip(openFolder,"Öffnet den Ordner mit den Verbindungen im Explorer,\nz.B. um neue .rdp-Dateien hineinzukopieren.\nNeue Dateien erscheinen von selbst in der Liste.");
-  tips.SetToolTip(identify,"Blendet auf jedem Bildschirm kurz groß seine Nummer ein.\nSo siehst du, welcher Bildschirm hier Monitor 1, 2, 3 … ist.");
-  tips.SetToolTip(browse,"Wählt eine .rdp-Datei aus einem anderen Ordner.\nAlternativ die Datei per Drag & Drop auf das Fenster ziehen.");
-  tips.SetToolTip(select,"Verbindung auswählen. Angezeigt werden alle .rdp-Dateien\naus dem Ordner von RDP Pilot, jeweils mit Server und Benutzer.\nNeue oder gelöschte Dateien werden von selbst erkannt (F5 liest neu ein).");
-  tips.SetToolTip(resolution,"Nur bei einem Monitor: Die Sitzung übernimmt\ndie Auflösung des gewählten Bildschirms.");
-  tips.SetToolTip(backupCheck,"Sichert vor dem Speichern die unveränderte Verbindung als .rdp.bak.\nEine vorhandene Sicherung bleibt unverändert, damit das Original erhalten bleibt.\nStandardmäßig ausgeschaltet.");
-  tips.SetToolTip(connect,"Speichert die Auswahl, startet die Verbindung\nund schließt RDP Pilot.");
-  tips.SetToolTip(save,"Speichert die Auswahl in der Verbindung, ohne zu verbinden.");
-  tips.SetToolTip(start,"Startet die Verbindung auf den Monitoren, die gerade ausgewählt sind,\nohne die Verbindung zu ändern. Zum Merken „Speichern“.");
-  tips.SetToolTip(restore,"Stellt die Verbindung so wieder her, wie sie vor dem ersten Speichern war.\nNur verfügbar, wenn eine Sicherung (.rdp.bak) existiert.");
-  tips.SetToolTip(footer,"Verbindungen aus: "+folder);
-  tips.SetToolTip(header,"Klick auf die Versionsnummer: Info über "+AppInfo.FullName);
-  tips.SetToolTip(selectionInfo,"Linksklick auf einen Monitor wählt ihn aus oder ab,\nRechtsklick legt den Hauptmonitor fest.");
+  tips.SetToolTip(ids,Texte.Get(TextId.TipIds));
+  tips.SetToolTip(openFolder,Texte.Get(TextId.TipOpenFolder));
+  tips.SetToolTip(identify,Texte.Get(TextId.TipIdentify));
+  tips.SetToolTip(browse,Texte.Get(TextId.TipBrowse));
+  tips.SetToolTip(select,Texte.Get(TextId.TipSelect));
+  tips.SetToolTip(resolution,Texte.Get(TextId.TipResolution));
+  tips.SetToolTip(backupCheck,Texte.Get(TextId.TipBackup));
+  tips.SetToolTip(connect,Texte.Get(TextId.TipConnect));
+  tips.SetToolTip(save,Texte.Get(TextId.TipSave));
+  tips.SetToolTip(start,Texte.Get(TextId.TipStart));
+  tips.SetToolTip(restore,Texte.Get(TextId.TipRestore));
+  tips.SetToolTip(footer,Texte.Get(TextId.TipFooter,folder));
+  tips.SetToolTip(header,Texte.Get(TextId.TipHeader,AppInfo.FullName));
+  tips.SetToolTip(selectionInfo,Texte.Get(TextId.TipSelection));
 
   ApplyTheme();
   // zuletzt gewählte Verbindung vor dem ersten Einlesen merken (das Einlesen wählt sonst die erste aus)
@@ -265,8 +279,8 @@ public class MainForm:Form {
    if(String.IsNullOrEmpty(startFile)&&last!=null&&RdpFile.SafeToTouch(last,out lastMissing)&&!lastMissing)AddPath(last,true);
   }
   if(!String.IsNullOrEmpty(startFile)&&File.Exists(startFile))AddPath(startFile,true);
-  if(!folderAuto)Status("Der Programmordner liegt im Netzwerk oder hinter einer Umleitung und wird nicht von selbst gelesen. F5 liest ihn ein.",InfoKind.Info);
-  else if(paths.Count==0)Status("Keine .rdp-Dateien im Ordner gefunden. Lege deine Verbindungen neben die EXE oder wähle über „Andere Datei …“ eine aus.",InfoKind.Warning);
+  if(!folderAuto)Status(Texte.Get(TextId.StatusFolderNetwork),InfoKind.Info);
+  else if(paths.Count==0)Status(Texte.Get(TextId.StatusNoRdp),InfoKind.Warning);
  }
 
  Panel MakeHead(string title,Label detail,Control[] buttons) {
@@ -304,11 +318,9 @@ public class MainForm:Form {
   var lines=new List<string>();
   foreach(var m in Monitors.Load().OrderBy(x=>x.Id)) {
    var b=m.Bounds;
-   lines.Add("ID "+m.Id+" = Monitor "+m.Nr+(m.Primary?" (primär)":"")+":  "+b.Width+" × "+b.Height+
-    "  ("+b.Left+", "+b.Top+" bis "+(b.Right-1)+", "+(b.Bottom-1)+")");
+   lines.Add(Texte.Get(TextId.IdsLine,m.Id,m.Nr,m.Primary?Texte.Get(TextId.PrimaryMark):"",b.Width,b.Height,b.Left,b.Top,b.Right-1,b.Bottom-1));
   }
-  var answer=MessageBox.Show(this,"Monitor-IDs der Remotedesktopverbindung (selectedmonitors):\n\n"+String.Join("\n",lines)+
-   "\n\nZum Vergleich die Anzeige der Remotedesktopverbindung (mstsc /l) öffnen?",
+  var answer=MessageBox.Show(this,Texte.Get(TextId.IdsMessage,String.Join("\n",lines)),
    AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2);
   if(answer==DialogResult.Yes)Run(RdpLaunch.Mstsc,"/l");
  }
@@ -341,7 +353,7 @@ public class MainForm:Form {
   LoadCurrent();
   // eine Warnung zu fehlenden Bildschirmen (aus LoadCurrent) bleibt stehen
   if(report&&info.Kind!=InfoKind.Warning)
-   Status("Die Bildschirme haben sich geändert ("+monitors.Count+" erkannt). Die Anzeige wurde neu eingelesen.",InfoKind.Info);
+   Status(Texte.Get(TextId.DisplaysChanged,monitors.Count),InfoKind.Info);
   return true;
  }
 
@@ -382,7 +394,7 @@ public class MainForm:Form {
   var keepMain=map.MainMonitor;
   ReloadList(cur);
   if(stays)map.SetSelection(keepSelection,keepMain);
-  Status("Der Ordner hat sich geändert: "+(paths.Count==1?"1 Verbindung":paths.Count+" Verbindungen")+" in der Liste.",InfoKind.Info);
+  Status(Texte.Get(TextId.FolderChanged,Connections(paths.Count)),InfoKind.Info);
  }
 
  // F5: Ordner und Bildschirme von Hand neu einlesen
@@ -391,11 +403,12 @@ public class MainForm:Form {
    ReloadMonitors(false);
    ReloadList(CurrentPath(),true);
    if(info.Kind!=InfoKind.Warning&&info.Kind!=InfoKind.Error)
-    Status("Neu eingelesen: "+(paths.Count==1?"1 Verbindung":paths.Count+" Verbindungen")+", "+(monitors.Count==1?"1 Bildschirm":monitors.Count+" Bildschirme")+".",InfoKind.Info);
+    Status(Texte.Get(TextId.Reloaded,Connections(paths.Count),monitors.Count==1?Texte.Get(TextId.ScreenOne):Texte.Get(TextId.ScreenMany,monitors.Count)),InfoKind.Info);
    return true;
   }
   return base.ProcessCmdKey(ref msg,keyData);
  }
+ static string Connections(int count){return count==1?Texte.Get(TextId.ConnOne):Texte.Get(TextId.ConnMany,count);}
 
  protected override void Dispose(bool disposing) {
   if(disposing) {
@@ -419,18 +432,17 @@ public class MainForm:Form {
   var main=map.MainMonitor;
   if(sel.Count>0&&SelectionDiffers(sel,main)) {
    if(sel.Count>1&&!Monitors.Adjacent(sel)) {
-    var answer=MessageBox.Show(this,"Die gewählten Monitore liegen nicht direkt aneinander.\nDie Remotedesktopverbindung kann das ablehnen.\n\nTrotzdem verbinden?",
+    var answer=MessageBox.Show(this,Texte.Get(TextId.NotAdjacentConnect),
      AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
     if(answer!=DialogResult.Yes)return;
    }
    if(LaunchChecked(current,f=>f.ApplyMonitors(sel,resolution.Checked,main)))
-    Status("Verbunden auf Monitor "+Monitors.Describe(sel)+" – nur für diese Sitzung, die Verbindung selbst ist unverändert. Zum Merken „Speichern“.",InfoKind.Info);
+    Status(Texte.Get(TextId.ConnectedOnly,Monitors.Describe(sel)),InfoKind.Info);
    return;
   }
   string missing=current.MissingMonitors(monitors);
   if(missing!=null) {
-   var answer=MessageBox.Show(this,"„"+Path.GetFileNameWithoutExtension(current.Path)+"“ ist auf "+missing+".\n"+
-    "Die Sitzung startet dann auf einem anderen Bildschirm oder nicht auf allen gewünschten.\n\nTrotzdem verbinden?",
+   var answer=MessageBox.Show(this,Texte.Get(TextId.MissingConnect,Path.GetFileNameWithoutExtension(current.Path),missing),
     AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning);
    if(answer!=DialogResult.Yes)return;
   }
@@ -452,14 +464,13 @@ public class MainForm:Form {
     // Ziel- und Sicherheitsänderungen vollständig vorne, alle Änderungen ungekürzt unter „Alle Änderungen“
     Func<string> all;
     string summary=shown.DescribeChanges(fresh,out all);
-    var answer=MessageBox.ShowDetails(this,"„"+name+"“ wurde geändert, seit RDP Pilot die Verbindung angezeigt hat:\n\n"+
-     summary+"\n\nMit den geänderten Einstellungen verbinden?",all,"Alle Änderungen",
+    var answer=MessageBox.ShowDetails(this,Texte.Get(TextId.ChangedSinceShown,name,summary),all,Texte.Get(TextId.AllChanges),
      MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
-    if(answer!=DialogResult.Yes){Status("Nicht verbunden – die Verbindung wurde von einem anderen Programm geändert.",InfoKind.Warning);return false;}
+    if(answer!=DialogResult.Yes){Status(Texte.Get(TextId.NotConnectedChanged),InfoKind.Warning);return false;}
    }
    RdpLaunch.Start(fresh,modify);
    return true;
-  } catch(Exception ex){Status("Verbinden nicht möglich: "+ex.Message,InfoKind.Error);return false;}
+  } catch(Exception ex){Status(Texte.Get(TextId.ConnectFailed,Texte.Message(ex)),InfoKind.Error);return false;}
  }
 
 
@@ -478,7 +489,7 @@ public class MainForm:Form {
  // Systemprogramme (Explorer, mstsc) nur über feste Pfade und direkt starten, nicht über die Shell
  void Run(string file,string args) {
   try {Process.Start(new ProcessStartInfo(file,args){UseShellExecute=false});}
-  catch(Exception ex){Status(file+" konnte nicht gestartet werden: "+ex.Message,InfoKind.Error);}
+  catch(Exception ex){Status(Texte.Get(TextId.StartFailed,file,Texte.Message(ex)),InfoKind.Error);}
  }
 
  void Status(string text,InfoKind kind){info.SetMessage(text,kind);}
@@ -490,30 +501,40 @@ public class MainForm:Form {
   if(live){StartWatching();RdpLaunch.CleanTemp(TimeSpan.FromMinutes(10));}
   if(UpdateCheck.Disabled||Demo.Active)return;
   UpdateSettings.Load();
+  autoUpdateRetry.Tick+=(s,a)=>{autoUpdateRetry.Stop();TryAutoUpdate();};
+  if(reopened) {
+   // nach dem Wechsel der Sprache: bekannte neue Version wieder anzeigen, Info-Fenster wieder öffnen, nur die
+   // normale automatische Prüfung (höchstens alle 20 Stunden)
+   reopened=false;
+   if(reopenUpdate!=null){update=reopenUpdate;reopenUpdate=null;ShowUpdateBar(true);}
+   BeginInvoke(new Action(ShowAbout));
+   var later=new System.Windows.Forms.Timer{Interval=15000};
+   later.Tick+=async (s,a)=>{later.Stop();later.Dispose();await CheckForUpdates(false);};
+   later.Start();
+   return;
+  }
   if(AfterUpdate) {
    // Neustart durch das Update-Skript: Ergebnis melden
    // Meldungen ohne Technik und ohne Pfade; Einzelheiten nur ins Fehlerprotokoll
    string result=UpdateCheck.LastResult(UpdateAttempt);
-   if(result!=null&&result.StartsWith("OK "))Status("Update auf Version "+result.Substring(3).Trim()+" installiert.",InfoKind.Success);
+   if(result!=null&&result.StartsWith("OK "))Status(Texte.Get(TextId.UpdateInstalled,result.Substring(3).Trim()),InfoKind.Success);
    else if(result!=null&&result.StartsWith("ZURUECK")) {
     Log.Write("Update",result);
-    Status("Vorherige Version wiederhergestellt.",InfoKind.Success);
+    Status(Texte.Get(TextId.PreviousRestored),InfoKind.Success);
    }
    else if(result!=null) {
     Log.Write("Update",result);
-    Status("Update nicht installiert – die bisherige Version läuft weiter. Einzelheiten stehen im Fehlerprotokoll.",InfoKind.Error);
+    Status(Texte.Get(TextId.UpdateNotInstalledLog),InfoKind.Error);
    }
   }
   // bei jedem Start still prüfen, etwa 15 s nach dem Start, ohne 20-Stunden-Sperre
-  autoUpdateRetry.Tick+=(s,a)=>{autoUpdateRetry.Stop();TryAutoUpdate();};
   if(InstallNow) {
    BeginInvoke(new Action(async ()=>{
     // erst installieren, wenn die alte Instanz mit Administratorrechten nachweislich beendet ist
     bool ended=await Task.Run(()=>UpdateCheck.WaitForOldInstance(OldPid,OldStart,30000));
     if(!ended) {
      Log.Write("Update","Neustart mit normalen Rechten: Ende der alten Instanz (Prozess "+OldPid+") nicht bestätigt, nicht installiert.");
-     MessageBox.Show(this,"Update nicht installiert – die bisherige Instanz von "+AppInfo.FullName+" läuft noch oder ließ sich nicht prüfen. "+
-      "Bitte "+AppInfo.FullName+" schließen und dann erneut aktualisieren.",AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+     MessageBox.Show(this,Texte.Get(TextId.OldInstanceRunning,AppInfo.FullName),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
      return;
     }
     await CheckForUpdates(true);
@@ -548,16 +569,16 @@ public class MainForm:Form {
  // Stand für das Info-Fenster: Symbol, Überschrift und zweite Zeile
  UpdateStatus CurrentUpdateStatus() {
   UpdateSettings.Load();
-  string last=UpdateSettings.Last==DateTime.MinValue?"":"Zuletzt geprüft "+UpdateSettings.Last.ToLocalTime().ToString("dd.MM.yyyy");
+  string last=UpdateSettings.Last==DateTime.MinValue?"":Texte.Get(TextId.LastChecked,Texte.Date(UpdateSettings.Last.ToLocalTime()));
   // Fehler zuerst: auch ein fehlgeschlagenes automatisches Update steht so mit "Details" im Info-Fenster
   if(updateFailure!=null)return updateFailure;
   // automatisches Aktualisieren gescheitert: Kurzmeldung mit "Details" statt der letzten Prüfung
-  if(update!=null&&installFailure!=null)return new UpdateStatus(UpdateKind.Available,"Version "+update.Version+" verfügbar","Update fehlgeschlagen.",installFailure);
+  if(update!=null&&installFailure!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,update.Version),Texte.Get(TextId.UpdateFailedShort),installFailure);
   // neue Version, aber nicht (gültig) signiert: wird nicht installiert, Grund mit "Details"
-  if(update!=null&&update.Problem!=null)return new UpdateStatus(UpdateKind.Available,"Version "+update.Version+" verfügbar",update.Problem,update.ProblemDetail);
-  if(update!=null)return new UpdateStatus(UpdateKind.Available,"Version "+update.Version+" verfügbar",last);
-  if(UpdateSettings.Last==DateTime.MinValue)return new UpdateStatus(UpdateKind.Unknown,"Noch nicht geprüft","");
-  return new UpdateStatus(UpdateKind.Current,"Aktuell",last);
+  if(update!=null&&update.Problem!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,update.Version),Texte.Local(update.Problem),update.ProblemDetail);
+  if(update!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,update.Version),last);
+  if(UpdateSettings.Last==DateTime.MinValue)return new UpdateStatus(UpdateKind.Unknown,Texte.Get(TextId.NotYetChecked),"");
+  return new UpdateStatus(UpdateKind.Current,Texte.Get(TextId.Current),last);
  }
 
  Task<UpdateStatus> CheckForUpdates(bool manual){return CheckForUpdates(manual,false);}
@@ -623,19 +644,21 @@ public class MainForm:Form {
   if(IsDisposed)return;
   show=show&&update!=null;
   if(show) {
-   updateBar.Text="Neue Version "+update.Version+" verfügbar – installiert ist "+AppInfo.Version+".";
+   updateBar.Text=Texte.Get(TextId.BarText,update.Version,AppInfo.Version);
    updateBar.NewVersion=update.Version;
    string blocker=UpdateCheck.InstallBlocker();
    // nicht abgeschlossenes Update: Der Knopf bietet die Wiederherstellung an
    updateBar.Install.Enabled=CanStartInstall(blocker)&&!String.IsNullOrEmpty(update.ZipUrl);
-   if(blocker==UpdateCheck.PendingText)blocker+=" „Jetzt aktualisieren“ stellt zuerst die vorherige Version wieder her.";
-   if(blocker==UpdateCheck.ElevatedText&&!InstallNow)blocker=AppInfo.FullName+" läuft gerade mit Administratorrechten. „Jetzt aktualisieren“ startet es mit normalen Rechten neu und installiert dann.";
-   tips.SetToolTip(updateBar.Install,blocker??(update.Problem!=null?"Wird nicht installiert: "+update.Problem+"\n"+update.ProblemDetail:
-    String.IsNullOrEmpty(update.ZipUrl)?"Im Release ist keine passende ZIP-Datei.":
-    "ZIP herunterladen, Programm beenden, EXE und Liesmich ersetzen und neu starten.\nDie Verbindungen (.rdp-Dateien) bleiben unverändert."));
-   tips.SetToolTip(updateBar.Page,"Öffnet die Release-Seite auf GitHub.");
-   tips.SetToolTip(updateBar.Later,"Blendet den Hinweis bis zum nächsten Start aus.");
-   tips.SetToolTip(updateBar,String.IsNullOrEmpty(update.Notes)?"Die Änderungen stehen auf der Release-Seite.":"Änderungen:\r\n"+update.Notes);
+   string tip=blocker==null?null:Texte.Local(blocker);
+   if(blocker==UpdateCheck.PendingText)tip=Texte.Get(TextId.BarPending);
+   if(blocker==UpdateCheck.ElevatedText&&!InstallNow)tip=Texte.Get(TextId.BarElevatedRestart,AppInfo.FullName);
+   // ohne gültige Signatur nur die Kurzmeldung; der technische Text steht im Info-Fenster unter "Details"
+   tips.SetToolTip(updateBar.Install,tip??(update.Problem!=null?Texte.Get(TextId.NotInstalledProblem,Texte.Local(update.Problem)):
+    String.IsNullOrEmpty(update.ZipUrl)?Texte.Get(TextId.NoZip):Texte.Get(TextId.TipInstallBar)));
+   tips.SetToolTip(updateBar.Page,Texte.Get(TextId.TipReleasePage));
+   tips.SetToolTip(updateBar.Later,Texte.Get(TextId.TipLater));
+   string notes=Texte.Language==UiLanguage.EN&&!String.IsNullOrEmpty(update.NotesEn)?update.NotesEn:update.Notes;
+   tips.SetToolTip(updateBar,String.IsNullOrEmpty(notes)?Texte.Get(TextId.NotesOnPage):Texte.Get(TextId.ChangesHeader)+"\r\n"+notes);
   }
   if(show==updateBar.Visible)return;
   int barHeight=Ui.Px(52)+Ui.Px(12);
@@ -666,7 +689,7 @@ public class MainForm:Form {
   var info=update;
   // nur ein Update zur Zeit, auch über mehrere RDP-Pilot-Fenster und Konten hinweg
   if(UpdateCheck.Busy) {
-   if(!automatic)MessageBox.Show(this,UpdateCheck.Running,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+   if(!automatic)MessageBox.Show(this,Texte.Get(TextId.Running),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
    return;
   }
   // nicht abgeschlossenes Update: erst die vorherige Version wiederherstellen (nur von Hand, mit Rückfrage)
@@ -682,38 +705,40 @@ public class MainForm:Form {
   // mit Administratorrechten (und normale Rechte vorhanden): mit normalen Rechten neu starten und dort installieren
   if(!automatic&&!InstallNow&&UpdateCheck.InstallBlocker()==UpdateCheck.ElevatedText) {
    if(UpdateCheck.OnlyElevationBlocks(info)) {
-    if(MessageBox.Show(this,AppInfo.FullName+" läuft gerade mit Administratorrechten. Für das Update startet "+AppInfo.FullName+
-     " mit normalen Rechten neu und installiert dann Version "+info.Version+".\r\nEinstellungen und Verbindungen bleiben erhalten.\r\n\r\nJetzt aktualisieren?",
+    if(MessageBox.Show(this,Texte.Get(TextId.AskRestartUnelevated,AppInfo.FullName,info.Version),
      AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
     if(UpdateCheck.RestartUnelevated()){installing=true;Close();return;}
    }
    // Neustart nicht möglich: wie bisher auf den normalen Start verweisen
-   MessageBox.Show(this,UpdateCheck.ElevatedText,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+   MessageBox.Show(this,Texte.Get(TextId.ElevatedText),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
    return;
   }
   if(!automatic) {
-   string text=AppInfo.FullName+" wird beendet, auf Version "+info.Version+" aktualisiert und neu gestartet.\r\n"+
-    "Einstellungen und Verbindungen bleiben erhalten.";
-   if(MessageBox.Show(this,text+"\r\n\r\nJetzt aktualisieren?",AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+   if(MessageBox.Show(this,Texte.Get(TextId.AskUpdateNow,AppInfo.FullName,info.Version),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   }
   installing=true;
   foreach(var b in new[]{updateBar.Install,updateBar.Page,updateBar.Later})b.Enabled=false;
   string barText=updateBar.Text;
   try {
    updateBar.NewVersion=null; // während des Downloads einzeilig
-   updateBar.Text="Lade Version "+info.Version+" …";
-   await UpdateCheck.Install(info,percent=>BeginInvoke(new Action(()=>updateBar.Text="Lade Version "+info.Version+" … "+percent+" %")));
+   updateBar.Text=Texte.Get(TextId.LoadingVersion,info.Version);
+   await UpdateCheck.Install(info,percent=>BeginInvoke(new Action(()=>updateBar.Text=Texte.Get(TextId.LoadingVersionPercent,info.Version,percent))));
    Close(); // das Skript wartet auf das Programmende, ersetzt die EXE und startet neu
   } catch(Exception ex) {
    // automatisch: keine Meldung – die Hinweisleiste bleibt, die Kurzmeldung mit "Details" steht im Info-Fenster
    Log.Write(automatic?"Update automatisch installieren":"Update installieren",ex);
    if(automatic)installFailure=(ex.Data["Detail"] as string)??ex.Message;
    if(automatic&&report)
-    MessageBox.Show(this,"Update nicht installiert – "+AppInfo.FullName+" läuft in der bisherigen Version weiter.\n\n"+ex.Message,
+    MessageBox.Show(this,Texte.Get(TextId.UpdateNotInstalledRunsOn,AppInfo.FullName,Texte.Message(ex)),
      AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
    else if(!automatic) {
+    // technischer Text (deutsch) nur unter "Details", nicht in der Meldung selbst
     string detail=ex.Data.Contains("Detail")?ex.Data["Detail"] as string:null;
-    MessageBox.Show(this,"Das Update ist fehlgeschlagen: "+ex.Message+(String.IsNullOrEmpty(detail)?"":"\n\n"+detail),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+    if(String.IsNullOrEmpty(detail))
+     MessageBox.Show(this,Texte.Get(TextId.UpdateFailedMessage,Texte.Message(ex)),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+    else
+     MessageBox.ShowDetails(this,Texte.Get(TextId.UpdateFailedMessage,Texte.Message(ex)),()=>detail,Texte.Get(TextId.Details),
+      MessageBoxButtons.OK,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button1);
    }
    updateBar.Text=barText;
    updateBar.NewVersion=info.Version;
@@ -722,6 +747,26 @@ public class MainForm:Form {
    updateBar.Install.Enabled=CanStartInstall(UpdateCheck.InstallBlocker());
    installing=false;
   }
+ }
+
+ // Info-Fenster; nach dem Wechsel der Sprache schließt sich das Hauptfenster und öffnet sich neu (Program)
+ void ShowAbout() {
+  if(IsDisposed||installing)return;
+  if(!AboutDialog.ShowFor(this,folder)||!live||installing)return;
+  ReopenForLanguage=true;
+  ReopenFile=CurrentPath();
+  reopenBounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
+  reopenState=WindowState==FormWindowState.Maximized?FormWindowState.Maximized:FormWindowState.Normal;
+  reopenUpdate=update;
+  BeginInvoke(new Action(Close));
+ }
+
+ // Vor dem neuen Hauptfenster: Ergebnis eines Updates und "--aktualisieren" gelten nur für den ersten Start
+ public static void PrepareReopen(MainForm old) {
+  reopened=true;
+  AfterUpdate=false;
+  InstallNow=false;
+  UpdateAttempt=null;
  }
 
  // Für die Demo-Screenshots: Verbindungsliste aufklappen
@@ -746,13 +791,13 @@ public class MainForm:Form {
   string full=Path.GetFullPath(path);
   // ohne ausdrückliche Auswahl nur lesen, was lokal ist und über keine Umleitung führt (auch im Programmordner)
   if(!selectIt){bool missing;lazy=!RdpFile.SafeToTouch(full,out missing);}
-  if(!RdpFile.IsRdp(full)){Status("Keine RDP-Datei (.rdp): "+Path.GetFileName(full),InfoKind.Warning);return;}
+  if(!RdpFile.IsRdp(full)){Status(Texte.Get(TextId.NoRdpFile,Path.GetFileName(full)),InfoKind.Warning);return;}
   int index=paths.FindIndex(p=>String.Equals(p,full,StringComparison.OrdinalIgnoreCase));
   if(index<0) {
    paths.Add(full);
    string title=Path.GetFileNameWithoutExtension(full);
    if(!InFolder(full))title=title+"  ("+Path.GetDirectoryName(full)+")";
-   select.Items.Add(new ModernSelect.Item{Title=title,Detail=lazy&&!selectIt?"Netzwerk oder umgeleiteter Pfad – wird beim Auswählen gelesen":DescribeFile(full),Tag=full});
+   select.Items.Add(new ModernSelect.Item{Title=title,Detail=lazy&&!selectIt?Texte.Get(TextId.NetworkLazy):DescribeFile(full),Tag=full});
    index=paths.Count-1;
    if(!InFolder(full))RememberFile(full);
   }
@@ -790,7 +835,7 @@ public class MainForm:Form {
   paths.Clear();select.Clear();
   if(folderAuto||manual) try {
    foreach(string f in Directory.GetFiles(folder,"*.rdp").OrderBy(f=>Path.GetFileName(f),StringComparer.CurrentCultureIgnoreCase))AddPath(f,false);
-  } catch(Exception ex){Status("Ordner konnte nicht gelesen werden: "+ex.Message,InfoKind.Error);}
+  } catch(Exception ex){Status(Texte.Get(TextId.FolderReadFailed,Texte.Message(ex)),InfoKind.Error);}
   foreach(string f in external)AddPath(f,false,true); // AddPath liest nur, was SafeToTouch erlaubt
   // keep ist die Verbindung, die man gerade ausgewählt hatte (ausdrücklich gewählt, darf also gelesen werden)
   bool keepMissing;
@@ -807,12 +852,12 @@ public class MainForm:Form {
 
  void UpdateCount() {
   int inFolder=paths.Count(p=>InFolder(p));
-  connectionInfo.Text=inFolder==1?"1 Verbindung im Ordner":inFolder+" Verbindungen im Ordner";
+  connectionInfo.Text=inFolder==1?Texte.Get(TextId.CountInFolderOne):Texte.Get(TextId.CountInFolder,inFolder);
  }
 
  void Browse() {
   using(var dialog=new OpenFileDialog()) {
-   dialog.Filter="Remotedesktop-Verbindungen (*.rdp)|*.rdp";
+   dialog.Filter=Texte.Get(TextId.FileFilter);
    string cur=CurrentPath();
    dialog.InitialDirectory=cur!=null?Path.GetDirectoryName(cur):folder;
    if(dialog.ShowDialog(this)==DialogResult.OK)AddPath(dialog.FileName,true);
@@ -830,9 +875,9 @@ public class MainForm:Form {
     if(item!=null){item.Detail=Describe(current);select.Invalidate();}
     map.SetSelection(current.CurrentMonitors(monitors),current.CurrentMain(monitors));
     var sel=map.Selection;
-    Status("„"+Path.GetFileNameWithoutExtension(path)+"“ startet derzeit auf Monitor "+Monitors.Describe(sel)+(sel.Count>1?" (Hauptmonitor "+map.MainMonitor.Nr+")":"")+".",InfoKind.Info);
+    Status(Texte.Get(TextId.StartsOn,Path.GetFileNameWithoutExtension(path),Monitors.Describe(sel),sel.Count>1?Texte.Get(TextId.MainSuffix,map.MainMonitor.Nr):""),InfoKind.Info);
    } catch(Exception ex) {
-    Status("Datei konnte nicht gelesen werden: "+ex.Message,InfoKind.Error);
+    Status(Texte.Get(TextId.FileReadFailed,Texte.Message(ex)),InfoKind.Error);
    }
   } else {
    map.SetSelection(monitors.Where(m=>m.Primary));
@@ -841,7 +886,7 @@ public class MainForm:Form {
   // Die Verbindung ist auf Bildschirme eingestellt, die es gerade nicht gibt (z. B. unterwegs ohne Dockingstation)
   string missing=current!=null?current.MissingMonitors(monitors):null;
   if(missing!=null)
-   Status("„"+Path.GetFileNameWithoutExtension(current.Path)+"“ ist auf "+missing+". Bildschirme neu auswählen und speichern – oder so lassen, bis sie wieder angeschlossen sind.",InfoKind.Warning);
+   Status(Texte.Get(TextId.MissingStatus,Path.GetFileNameWithoutExtension(current.Path),missing),InfoKind.Warning);
  }
 
  // selectionChanged: Auswahl wurde geändert -> Infozeile immer neu schreiben
@@ -849,25 +894,25 @@ public class MainForm:Form {
  void UpdateState(bool selectionChanged) {
   var sel=map.Selection;
   var main=map.MainMonitor;
-  selectionInfo.Text=sel.Count+" von "+monitors.Count+" ausgewählt"+(main!=null?"  ·  Hauptmonitor "+main.Nr:"");
+  selectionInfo.Text=Texte.Get(TextId.SelectedCount,sel.Count,monitors.Count)+(main!=null?Texte.Get(TextId.SelectedMain,main.Nr):"");
   resolution.Enabled=sel.Count<=1;
   bool ok=current!=null&&sel.Count>0;
   connect.Enabled=ok;save.Enabled=ok;start.Enabled=current!=null;
   restore.Enabled=current!=null&&File.Exists(current.Path+".bak");
   if(current!=null&&sel.Count>1&&!Monitors.Adjacent(sel))
-   Status("Die gewählten Monitore liegen nicht direkt aneinander. Die Remotedesktopverbindung kann das ablehnen.",InfoKind.Warning);
+   Status(Texte.Get(TextId.NotAdjacentStatus),InfoKind.Warning);
   else if(current!=null&&sel.Count==0)
-   Status("Bitte mindestens einen Monitor auswählen.",InfoKind.Warning);
+   Status(Texte.Get(TextId.SelectAtLeastOne),InfoKind.Warning);
   else if(current!=null&&(selectionChanged||info.Kind==InfoKind.Warning))
-   Status("Auswahl: Monitor "+Monitors.Describe(sel)+(main!=null?" – Hauptmonitor der Sitzung: "+main.Nr:""),InfoKind.Info);
+   Status(Texte.Get(TextId.SelectionStatus,Monitors.Describe(sel),main!=null?Texte.Get(TextId.SelectionMain,main.Nr):""),InfoKind.Info);
  }
 
  void SaveCurrent(bool andConnect) {
   if(current==null)return;
   var sel=map.Selection;
-  if(sel.Count==0){Status("Bitte mindestens einen Monitor auswählen.",InfoKind.Warning);return;}
+  if(sel.Count==0){Status(Texte.Get(TextId.SelectAtLeastOne),InfoKind.Warning);return;}
   if(!Monitors.Adjacent(sel)) {
-   var answer=MessageBox.Show(this,"Die gewählten Monitore liegen nicht direkt aneinander.\nDie Remotedesktopverbindung kann das ablehnen.\n\nTrotzdem speichern?",AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+   var answer=MessageBox.Show(this,Texte.Get(TextId.NotAdjacentSave),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
    if(answer!=DialogResult.Yes)return;
   }
   bool backupCreated=false;
@@ -879,26 +924,25 @@ public class MainForm:Form {
   } catch(RdpFile.ChangedOnDiskException) {
    // Die Datei wurde inzwischen außerhalb geändert (z. B. in der Remotedesktopverbindung): nichts überschreiben,
    // sondern auf Wunsch die aktuelle Fassung neu laden und nur die Monitorauswahl übernehmen
-   var answer=MessageBox.Show(this,"„"+Path.GetFileName(current.Path)+"“ wurde seit dem Laden von einem anderen Programm geändert.\n\n"+
-    "Die aktuelle Fassung neu laden und nur die Monitorauswahl übernehmen?",AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
-   if(answer!=DialogResult.Yes){Status("Nicht gespeichert – die Datei wurde von einem anderen Programm geändert.",InfoKind.Warning);return;}
+   var answer=MessageBox.Show(this,Texte.Get(TextId.ChangedSinceLoad,Path.GetFileName(current.Path)),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+   if(answer!=DialogResult.Yes){Status(Texte.Get(TextId.NotSavedChanged),InfoKind.Warning);return;}
    try {
     var fresh=RdpFile.Load(current.Path);
     fresh.ApplyMonitors(sel,resolution.Checked,map.MainMonitor);
     backupCreated=fresh.Save(backupCheck.Checked);
     current=fresh;
    } catch(Exception ex) {
-    Status("Fehler beim Speichern: "+ex.Message,InfoKind.Error);
+    Status(Texte.Get(TextId.SaveFailed,Texte.Message(ex)),InfoKind.Error);
     return;
    }
   } catch(Exception ex) {
-   Status("Fehler beim Speichern: "+ex.Message,InfoKind.Error);
+   Status(Texte.Get(TextId.SaveFailed,Texte.Message(ex)),InfoKind.Error);
    return;
   }
-  string text="Gespeichert: Monitor "+Monitors.Describe(sel);
-  if(sel.Count>1)text+=" (Hauptmonitor "+map.MainMonitor.Nr+")";
+  string text=Texte.Get(TextId.Saved,Monitors.Describe(sel));
+  if(sel.Count>1)text+=Texte.Get(TextId.MainSuffix,map.MainMonitor.Nr);
   else text+=" ("+sel[0].Bounds.Width+" x "+sel[0].Bounds.Height+")";
-  if(backupCreated)text+=". Sicherung angelegt: "+Path.GetFileName(current.Path)+".bak";
+  if(backupCreated)text+=Texte.Get(TextId.BackupCreated,Path.GetFileName(current.Path)+".bak");
   Status(text+".",InfoKind.Success);
   UpdateState();
   if(andConnect) {
@@ -910,18 +954,18 @@ public class MainForm:Form {
   if(current==null)return;
   string backup=current.Path+".bak";
   if(!File.Exists(backup))return;
-  var answer=MessageBox.Show(this,"Die aktuelle Datei wird durch die Sicherung ersetzt:\n"+Path.GetFileName(backup)+"\n\nUrsprüngliche Datei wiederherstellen?",AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
+  var answer=MessageBox.Show(this,Texte.Get(TextId.AskRestore,Path.GetFileName(backup)),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
   if(answer!=DialogResult.Yes)return;
   try {
    // über eine vollständig geschriebene Hilfsdatei; nur, wenn die Datei noch der angezeigten Fassung entspricht
    RdpFile.ReplaceWith(current.Path,backup,current);
    File.Delete(backup);
   } catch(RdpFile.ChangedOnDiskException) {
-   Status("Nicht wiederhergestellt – „"+Path.GetFileName(current.Path)+"“ wurde inzwischen von einem anderen Programm geändert. Bitte neu laden (F5).",InfoKind.Warning);
+   Status(Texte.Get(TextId.NotRestoredChanged,Path.GetFileName(current.Path)),InfoKind.Warning);
    return;
-  } catch(Exception ex){Status("Wiederherstellen fehlgeschlagen: "+ex.Message,InfoKind.Error);return;}
+  } catch(Exception ex){Status(Texte.Get(TextId.RestoreFailed,Texte.Message(ex)),InfoKind.Error);return;}
   LoadCurrent();
-  Status("Originaldatei wiederhergestellt.",InfoKind.Success);
+  Status(Texte.Get(TextId.OriginalRestored),InfoKind.Success);
  }
 
  // --- Farbschema ----------------------------------------------------------------
@@ -953,10 +997,10 @@ public class MainForm:Form {
 
 // Kurze Anleitung unter der Monitorauswahl: drei nummerierte Schritte nebeneinander
 public class HelpSteps:Control {
- static readonly string[][] Steps={
-  new[]{"Monitore auswählen","Bildschirme anklicken, auf denen die Sitzung erscheinen soll. Ausgewählte sind farbig markiert."},
-  new[]{"Hauptmonitor festlegen","Bei mehreren Bildschirmen per Rechtsklick. Dort erscheinen Taskleiste und Startmenü."},
-  new[]{"Speichern & verbinden","Die Verbindung startet ab dann immer auf diesen Bildschirmen."}
+ static readonly TextId[][] Steps={
+  new[]{TextId.Step1Title,TextId.Step1Text},
+  new[]{TextId.Step2Title,TextId.Step2Text},
+  new[]{TextId.SaveConnect,TextId.Step3Text}
  };
  public HelpSteps() {
   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
@@ -976,11 +1020,11 @@ public class HelpSteps:Control {
    TextRenderer.DrawText(g,(i+1).ToString(),Ui.SmallFont,circle,Ui.Dark?Ui.TextColor:Ui.Primary,center);
    int tx=x+badge+Ui.Px(10),tw=Math.Max(10,col-badge-Ui.Px(10));
    var titleFlags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis;
-   Size ts=TextRenderer.MeasureText(g,Steps[i][0],Ui.UiSemibold,new Size(tw,int.MaxValue),titleFlags);
-   TextRenderer.DrawText(g,Steps[i][0],Ui.UiSemibold,new Rectangle(tx,y+(badge-ts.Height)/2,tw,ts.Height),Ui.TextColor,titleFlags);
+   Size ts=TextRenderer.MeasureText(g,Texte.Get(Steps[i][0]),Ui.UiSemibold,new Size(tw,int.MaxValue),titleFlags);
+   TextRenderer.DrawText(g,Texte.Get(Steps[i][0]),Ui.UiSemibold,new Rectangle(tx,y+(badge-ts.Height)/2,tw,ts.Height),Ui.TextColor,titleFlags);
    var bodyFlags=TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis;
    int by=y+badge+Ui.Px(4);
-   TextRenderer.DrawText(g,Steps[i][1],Ui.SmallFont,new Rectangle(tx,by,tw,Height-by-Ui.Px(6)),Ui.Muted,bodyFlags);
+   TextRenderer.DrawText(g,Texte.Get(Steps[i][1]),Ui.SmallFont,new Rectangle(tx,by,tw,Height-by-Ui.Px(6)),Ui.Muted,bodyFlags);
   }
  }
 }

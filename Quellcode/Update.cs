@@ -29,6 +29,7 @@ sealed class UpdateInfo {
  public string Url;     // Release-Seite auf GitHub
  public string ZipUrl;  // angehängtes ZIP (EXE und Liesmich)
  public string Notes;   // Abschnitt "Änderungen" als Klartext (Tooltip der Hinweisleiste)
+ public string NotesEn; // Abschnitt "Changes" (englische Oberfläche; fehlt er, gilt Notes)
  public string Sha256;    // SHA-256 des ZIP aus dem signierten Manifest (Großbuchstaben); ohne gültige Signatur leer
  public string Problem;   // Kurzmeldung, warum nicht installiert wird ("Nicht signiert." usw.), sonst null
  public string ProblemDetail; // ausführlicher Text dazu (für "Details")
@@ -46,6 +47,7 @@ static class UpdateSettings {
  public static DateTime Last=DateTime.MinValue; // UTC
  public static readonly List<string> Files=new List<string>(); // gemerkte .rdp-Dateien aus anderen Ordnern
  public static string LastFile;                                // zuletzt gewählte Verbindung
+ public static UiLanguage Language=UiLanguage.Auto;            // Sprache der Oberfläche (INI "Sprache": Auto, DE, EN)
  public const int MaxFiles=30;
  static bool loaded;
 
@@ -85,6 +87,7 @@ static class UpdateSettings {
     }
     else if(key.Equals("Zuletzt",StringComparison.OrdinalIgnoreCase))LastFile=value.Length>0?value:null;
     else if(key.Equals("UpdateAutoInstall",StringComparison.OrdinalIgnoreCase))AutoInstall=value=="1";
+    else if(key.Equals("Sprache",StringComparison.OrdinalIgnoreCase))Language=Texte.ParseLanguage(value);
     else if(key.Equals("UpdateLast",StringComparison.OrdinalIgnoreCase)) {
      DateTime d;
      if(DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out d))Last=d;
@@ -100,6 +103,7 @@ static class UpdateSettings {
    sb.Append("UpdateAuto=").Append(Auto?"1":"0").Append("\r\n");
    if(Last!=DateTime.MinValue)sb.Append("UpdateLast=").Append(Last.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)).Append("\r\n");
    sb.Append("UpdateAutoInstall=").Append(AutoInstall?"1":"0").Append("\r\n");
+   sb.Append("Sprache=").Append(Texte.LanguageKey(Language)).Append("\r\n");
    foreach(string f in Files)sb.Append("Datei=").Append(f).Append("\r\n");
    if(!String.IsNullOrEmpty(LastFile))sb.Append("Zuletzt=").Append(LastFile).Append("\r\n");
    File.WriteAllText(FilePath,sb.ToString(),new UTF8Encoding(false));
@@ -161,7 +165,7 @@ static class UpdateCheck {
 
  // Auf GitHub gibt es (noch) keine fertige Version – kein Fehler
  internal sealed class PreReleaseOnlyException:Exception {
-  public PreReleaseOnlyException():base("Nur Vorabversionen"){}
+  public PreReleaseOnlyException():base(Texte.German(TextId.PreReleaseOnly)){}
  }
 
  // Neueste Veröffentlichung holen. Wirft bei Netz- oder Formatfehlern mit fester Kurzmeldung
@@ -184,20 +188,20 @@ static class UpdateCheck {
    var http=ex.Response as HttpWebResponse;
    // 404 bei /releases/latest: es gibt nur Vorabversionen oder noch nichts – kein Fehler
    if(http!=null&&http.StatusCode==HttpStatusCode.NotFound)throw new PreReleaseOnlyException();
-   if(http!=null&&(int)http.StatusCode==403)throw Fail("Zu viele Anfragen.",ex.Message);
+   if(http!=null&&(int)http.StatusCode==403)throw Fail(Texte.German(TextId.NetTooMany),ex.Message);
    switch(ex.Status) {
     case WebExceptionStatus.Timeout:
-     throw Fail("Keine Antwort.",ex.Message);
+     throw Fail(Texte.German(TextId.NetNoAnswer),ex.Message);
     case WebExceptionStatus.NameResolutionFailure:
     case WebExceptionStatus.ProxyNameResolutionFailure:
     case WebExceptionStatus.ConnectFailure:
-     throw Fail("Keine Verbindung.",ex.Message);
+     throw Fail(Texte.German(TextId.NetNoConnection),ex.Message);
    }
-   throw Fail("Nicht erreichbar.",ex.Message);
+   throw Fail(Texte.German(TextId.NetUnreachable),ex.Message);
   } catch(InvalidDataException ex) {
-   throw Fail("Antwort unlesbar.",ex.Message);
+   throw Fail(Texte.German(TextId.NetUnreadable),ex.Message);
   } catch(IOException ex) {
-   throw Fail("Nicht erreichbar.",ex.Message);
+   throw Fail(Texte.German(TextId.NetUnreachable),ex.Message);
   }
 
   Dictionary<string,object> obj;
@@ -205,7 +209,7 @@ static class UpdateCheck {
   catch {obj=null;}
   string tag=obj!=null&&obj.ContainsKey("tag_name")?obj["tag_name"] as string:null;
   string version=(tag??"").TrimStart('v','V').Trim();
-  if(Parse(version)==null)throw Fail("Antwort unlesbar.",null);
+  if(Parse(version)==null)throw Fail(Texte.German(TextId.NetUnreadable),null);
 
   var info=new UpdateInfo{Version=version,Url=ReleasesPage};
   string url=obj.ContainsKey("html_url")?obj["html_url"] as string:null;
@@ -230,19 +234,21 @@ static class UpdateCheck {
     }
     else if(String.Equals(name,wantedManifest,StringComparison.Ordinal))manifestUrl=dl;
    }
-  info.Notes=ExtractNotes(obj.ContainsKey("body")?obj["body"] as string:null);
+  string body=obj.ContainsKey("body")?obj["body"] as string:null;
+  info.Notes=ExtractNotes(body,"Änderungen");
+  info.NotesEn=ExtractNotes(body,"Changes");
   if(zipUrl==null)return info; // kein ZIP: nur die Release-Seite
   // Die Prüfsumme kommt nur aus dem signierten Manifest, nicht von GitHub: Wer das Release austauscht,
   // kann ohne den privaten Schlüssel keine passende Signatur erzeugen.
   if(manifestUrl==null) {
-   info.Problem="Nicht signiert.";
+   info.Problem=Texte.German(TextId.NotSigned);
    info.ProblemDetail="Im Release fehlt die Signatur ("+wantedManifest+"). RDP Pilot installiert nur signierte Updates.";
    return info;
   }
   byte[] manifest;
   try {manifest=DownloadSmall(manifestUrl,8192);}
   catch(Exception ex) {
-   info.Problem="Signatur nicht lesbar.";
+   info.Problem=Texte.German(TextId.SignatureUnreadable);
    info.ProblemDetail="Die Signatur konnte nicht geladen werden: "+ex.Message;
    return info;
   }
@@ -270,7 +276,7 @@ static class UpdateCheck {
  // Bytes davor). Rückgabe: null = gültig (dann sha gesetzt), sonst Kurzmeldung; detail erklärt sie.
  public static string CheckManifest(byte[] data,string version,out string sha,out string detail) {
   sha=null;detail=null;
-  const string Invalid="Signatur ungültig.";
+  string Invalid=Texte.German(TextId.SignatureInvalid);
   byte[] marker=Encoding.ASCII.GetBytes("\nSignatur=");
   int at=IndexOf(data,marker);
   if(at<0){detail="Im Manifest fehlt die Zeile „Signatur=“.";return Invalid;}
@@ -373,7 +379,7 @@ static class UpdateCheck {
   bool ok=false;
   try {
    using(var resp=(HttpWebResponse)req.GetResponse()) {
-    if(resp.ContentLength>max)throw new Exception("Das Update ist größer als erwartet.");
+    if(resp.ContentLength>max)throw new Exception(Texte.German(TextId.UpdateLargerThanExpected));
     long expected=resp.ContentLength>0?resp.ContentLength:max;
     using(var stream=resp.GetResponseStream())
     using(var fs=new FileStream(file,FileMode.CreateNew,FileAccess.Write)) {
@@ -382,7 +388,7 @@ static class UpdateCheck {
      int n,last=-1;
      while((n=stream.Read(buf,0,buf.Length))>0) {
       total+=n;
-      if(total>max)throw new Exception("Das Update ist größer als erwartet.");
+      if(total>max)throw new Exception(Texte.German(TextId.UpdateLargerThanExpected));
       fs.Write(buf,0,n);
       int percent=(int)Math.Min(100,total*100/Math.Max(1,expected));
       if(progress!=null&&percent!=last){last=percent;progress(percent);}
@@ -420,7 +426,7 @@ static class UpdateCheck {
  // - ein früheres Update wurde nicht abgeschlossen (PendingText): erst wiederherstellen (OfferRepair)
  public static string InstallBlocker() {
   if(InProjectFolder)
-   return "Im Projektordner (mit Erstellen.bat) wird nicht automatisch aktualisiert – dort entsteht die EXE beim Erstellen.";
+   return Texte.German(TextId.ProjectFolderText);
   if(IsElevated) {
    ShellRights rights=ShellRightsNow();
    if(rights==ShellRights.Normal)return ElevatedText;      // mit normalen Rechten neu starten
@@ -431,11 +437,10 @@ static class UpdateCheck {
   return null;
  }
 
- public const string OtherUserText=AppInfo.FullName+" läuft gerade mit Administratorrechten eines anderen Benutzerkontos. "+
-  "Bitte "+AppInfo.FullName+" in diesem Benutzerkonto normal starten und dann aktualisieren.";
- public const string UnclearText=AppInfo.FullName+" läuft gerade mit Administratorrechten, und es lässt sich nicht sicher feststellen, "+
-  "ob dieses Konto auch normale Rechte hat. Bitte "+AppInfo.FullName+" normal starten und dann aktualisieren.";
- public const string ElevatedText=AppInfo.FullName+" läuft gerade mit Administratorrechten. Bitte "+AppInfo.FullName+" normal starten und dann aktualisieren.";
+ // Gründe als deutscher Text (Vergleich und Fehlerprotokoll); angezeigt über Texte.Local in der eingestellten Sprache
+ public static string OtherUserText {get {return Texte.German(TextId.OtherUserText);}}
+ public static string UnclearText {get {return Texte.German(TextId.UnclearText);}}
+ public static string ElevatedText {get {return Texte.German(TextId.ElevatedText);}}
 
  // Steht dem Update nur im Weg, dass RDP Pilot mit Administratorrechten läuft (und es normale Rechte gibt)? Dann
  // startet es sich mit normalen Rechten neu und installiert dort.
@@ -711,7 +716,7 @@ static class UpdateCheck {
  // Nur ein Update zur Zeit: von Hand und automatisch teilen sich diese Sperre; sie bleibt nach dem Start des
  // Skripts gesetzt, weil sich das Programm danach beendet. Das Skript hält zusätzlich eine Mutex je Zielordner.
  static int busy;
- public const string Running="Ein Update läuft bereits.";
+ public static string Running {get {return Texte.German(TextId.Running);}}
  public static bool Busy {get {return busy!=0||ScriptRunning();}}
 
  // Sperre des Update-Skripts: sitzungsübergreifend (Global\) und je Installationsziel, gehalten bis nach dem
@@ -737,7 +742,8 @@ static class UpdateCheck {
  }
 
  // Diese Dateien übernimmt das Update aus dem ZIP – sonst nichts
- const string ExeName="RDP Pilot.exe",ManualName="Liesmich.txt";
+ // Readme.txt (englische Anleitung, ab 1.67) als zusätzliches bekanntes Ziel, wie Liesmich.txt höchstens 1 MB und im Journal
+ const string ExeName="RDP Pilot.exe",ManualName="Liesmich.txt",ManualEnName="Readme.txt";
 
  // ZIP herunterladen, gegen das signierte Manifest prüfen und das Update-Skript starten. Das Skript wartet auf das
  // Programmende, prüft Signatur und Prüfsumme erneut, ersetzt EXE und Liesmich atomar (mit Journal und Rücksicherung)
@@ -776,18 +782,18 @@ static class UpdateCheck {
   // Download begrenzen: höchstens die von GitHub genannte Größe, in jedem Fall höchstens 64 MB
   long limit=MaxZip;
   if(release.ZipSize>0) {
-   if(release.ZipSize>MaxZip)throw new Exception("Das Update ist ungewöhnlich groß und wird nicht geladen.");
+   if(release.ZipSize>MaxZip)throw new Exception(Texte.German(TextId.UpdateTooLarge));
    limit=release.ZipSize;
   }
   DownloadLimited(release.ZipUrl,zip,limit,progress);
   if(release.ZipSize>0&&new FileInfo(zip).Length!=release.ZipSize) {
    try {File.Delete(zip);} catch {}
-   throw new Exception("Download unvollständig.");
+   throw new Exception(Texte.German(TextId.DownloadIncomplete));
   }
   string hash=Sha256(zip);
   if(!String.Equals(hash,release.Sha256,StringComparison.OrdinalIgnoreCase)) {
    try {File.Delete(zip);} catch {}
-   throw Fail("Download beschädigt.","Die Prüfsumme (SHA-256) der heruntergeladenen Datei stimmt nicht mit dem signierten Manifest überein.\r\n"+
+   throw Fail(Texte.German(TextId.DownloadCorrupt),"Die Prüfsumme (SHA-256) der heruntergeladenen Datei stimmt nicht mit dem signierten Manifest überein.\r\n"+
     "Erwartet: "+release.Sha256+"\r\nErhalten: "+hash);
   }
   string logFile=LogFor(attemptId);
@@ -827,6 +833,7 @@ static class UpdateCheck {
   Var(vars,"Work",work);
   Var(vars,"ExeName",ExeName);
   Var(vars,"ManualName",ManualName);
+  Var(vars,"ManualEnName",ManualEnName);
   vars.Append("$Elevated = $").Append(elevated?"true":"false").Append("\n");
   vars.Append("$Tray = $false\n"); // RDP Pilot hat keinen Infobereich: immer mit Fenster neu starten
   // Skript als Datei im Arbeitsordner, auf der Befehlszeile nur Lader, Werte und SHA-256 des Skripts: Der Lader
@@ -846,17 +853,18 @@ static class UpdateCheck {
   }
   // Programmordner ohne Schreibrechte (z. B. unter Programme): Skript mit Administratorrechten starten.
   // Zuerst den Neustarthelfer (normale Rechte) – scheitert sein Start, wird nichts Erhöhtes gestartet.
-  StartElevated(start,pid,attempt,exe,work,attemptId,"Update",logFile);
+  StartElevated(start,pid,attempt,exe,work,attemptId,TextId.WordUpdate,logFile);
  }
 
  // Ablauf mit Administratorrechten: 1. Neustarthelfer (normale Rechte) starten und auf seine Bereitschaft warten,
  // 2. erhöhtes Skript starten, 3. dessen Prozess-ID als Startbestätigung für den Helfer schreiben, 4. Freigabe für
  // genau diesen Versuch schreiben. Das erhöhte Skript ändert erst nach dem Programmende und nur mit Freigabe etwas;
  // scheitert ein Schritt, fehlt die Freigabe und es bricht ohne Änderung ab.
- static void StartElevated(ProcessStartInfo start,int pid,string attempt,string exe,string work,string attemptId,string what,string helperLog) {
+ static void StartElevated(ProcessStartInfo start,int pid,string attempt,string exe,string work,string attemptId,TextId what,string helperLog) {
   string startFile=StartFileFor(attemptId),readyFile=ReadyFileFor(attemptId),releaseFile=ReleaseFileFor(attemptId),ackFile=AckFileFor(attemptId);
   foreach(string f in new[]{startFile,readyFile,releaseFile,ackFile})try {File.Delete(f);} catch {}
-  string failed=what+" nicht gestartet: Der Neustart konnte nicht vorbereitet werden. Es wurde nichts verändert.";
+  // Meldung als Ausnahme mit deutschem Text; Texte.Message zeigt sie in der eingestellten Sprache
+  Func<Exception> failed=()=>Texte.Error(TextId.NotStartedRestart,what);
   Process helper=StartRestartHelper(pid,attempt,exe,work,attemptId,startFile,readyFile,ackFile,helperLog);
   var until=DateTime.UtcNow.AddSeconds(20);
   while(!File.Exists(readyFile)) {
@@ -864,7 +872,7 @@ static class UpdateCheck {
    try {exited=helper==null||helper.HasExited;} catch {}
    if(exited||DateTime.UtcNow>until) {
     try {if(!exited)helper.Kill();} catch {}
-    throw new Exception(failed);
+    throw failed();
    }
    Thread.Sleep(100);
   }
@@ -878,7 +886,7 @@ static class UpdateCheck {
   try {elevatedProcess=Process.Start(start);}
   catch(System.ComponentModel.Win32Exception ex) {
    WriteStartFile(startFile,"ABBRUCH");
-   if(ex.NativeErrorCode==1223)throw new Exception(what+" abgebrochen (Administratorrechte nicht erteilt).");
+   if(ex.NativeErrorCode==1223)throw Texte.Error(TextId.CancelledNoAdmin,what);
    throw;
   }
   catch {WriteStartFile(startFile,"ABBRUCH");throw;}
@@ -886,7 +894,7 @@ static class UpdateCheck {
   try {if(elevatedProcess!=null)id=elevatedProcess.Id;} catch {}
   if(id<=0||!WriteStartFile(startFile,id.ToString())) {
    WriteStartFile(startFile,"ABBRUCH");
-   throw new Exception(failed);
+   throw failed();
   }
   // Zweite Bestätigung: Der Helfer hat die Prozess-ID empfangen und hält einen Handle darauf. Bis dahin bleibt der
   // Handle in elevatedProcess offen, die Prozess-ID kann also nicht neu vergeben werden.
@@ -896,14 +904,14 @@ static class UpdateCheck {
    if(ack==id.ToString())break;
    bool exited=true;
    try {exited=helper.HasExited;} catch {}
-   if(exited||DateTime.UtcNow>until)throw new Exception(failed); // ohne Freigabe: das Skript bricht ohne Änderung ab
+   if(exited||DateTime.UtcNow>until)throw failed(); // ohne Freigabe: das Skript bricht ohne Änderung ab
    Thread.Sleep(100);
   }
   bool helperGone=true;
   try {helperGone=helper.HasExited;} catch {}
-  if(helperGone)throw new Exception(failed);
+  if(helperGone)throw failed();
   // Freigabe zuletzt: fehlt sie, bricht das erhöhte Skript nach dem Programmende ohne Änderung ab
-  if(!WriteStartFile(releaseFile,attemptId))throw new Exception(failed);
+  if(!WriteStartFile(releaseFile,attemptId))throw failed();
   GC.KeepAlive(elevatedProcess);
  }
 
@@ -955,7 +963,7 @@ static class UpdateCheck {
  const string PendingMarker="Wiederherstellung-offen";
 
  // Kurzmeldung für Anwender: Ein Update wurde nicht abgeschlossen (Technisches steht im Fehlerprotokoll)
- public const string PendingText="Das letzte Update wurde nicht abgeschlossen.";
+ public static string PendingText {get {return Texte.German(TextId.PendingText);}}
 
  // Arbeitsordner eines nicht abgeschlossenen Updates für dieses Installationsziel (null = keiner). Nur lesend:
  // Aufgeräumt wird ausschließlich in CleanupLocked unter der Sperre des Installationsziels.
@@ -1056,7 +1064,9 @@ static class UpdateCheck {
   entries=null;
   string exe=Application.ExecutablePath;
   string manual=Path.Combine(Path.GetDirectoryName(exe),ManualName);
-  Func<string,bool> allowed=d=>String.Equals(d,exe,StringComparison.OrdinalIgnoreCase)||String.Equals(d,manual,StringComparison.OrdinalIgnoreCase);
+  string manualEn=Path.Combine(Path.GetDirectoryName(exe),ManualEnName);
+  Func<string,bool> allowed=d=>String.Equals(d,exe,StringComparison.OrdinalIgnoreCase)||String.Equals(d,manual,StringComparison.OrdinalIgnoreCase)||
+   String.Equals(d,manualEn,StringComparison.OrdinalIgnoreCase);
   var kind=ReadMarker(dir);
   if(kind==MarkerKind.Unknown)return false;
   string journal=Path.Combine(dir,"Wiederherstellung.txt");
@@ -1173,9 +1183,7 @@ static class UpdateCheck {
    return !ReadLinesLimited(journal,64*1024).Contains("Bereit");
   } catch {return false;}
  }
- public const string ReinstallText=PendingText+" Es stammt von einer älteren Version, deren Sicherungen keine Prüfsumme haben. "+
-  "Mit Administratorrechten setzt "+AppInfo.FullName+" sie deshalb nicht automatisch zurück.\n\n"+
-  "Bitte die aktuelle Version von der Download-Seite laden und neu installieren.";
+ public static string ReinstallText {get {return Texte.German(TextId.ReinstallText);}}
 
  // Nicht abgeschlossenes Update: nachfragen und die vorherige Version wiederherstellen (RDP Pilot wird dazu beendet
  // und danach neu gestartet). true = Wiederherstellung läuft, RDP Pilot soll sich beenden.
@@ -1185,12 +1193,12 @@ static class UpdateCheck {
   // nie aus einer Instanz mit Administratorrechten (sonst liefe die Reparatur mit geerbten Rechten) – außer auf
   // Systemen ohne normale Rechte; dort nur geschützte Arbeitsordner unter ProgramData (Repair prüft das)
   if(IsElevated&&!AlwaysElevated) {
-   MessageBox.Show(owner,ElevatedText,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+   MessageBox.Show(owner,Texte.Get(TextId.ElevatedText),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
    return false;
   }
   // erst unter der Sperre aufräumen, was nichts verändert hat; ist sie belegt, läuft gerade ein Update
   if(!WithTargetLock(CleanupLocked)) {
-   MessageBox.Show(owner,Running,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+   MessageBox.Show(owner,Texte.Get(TextId.Running),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
    return false;
   }
   string dir=PendingRestore();
@@ -1198,34 +1206,32 @@ static class UpdateCheck {
   Log.Write("Update","Nicht abgeschlossenes Update gefunden: "+dir);
   if(IsProtectedDir(dir)&&LegacyWithoutHash(dir)) {
    Log.Write("Update","Altes Journal ohne Prüfsummen im geschützten Arbeitsordner, keine Wiederherstellung: "+dir);
-   if(MessageBox.Show(owner,ReinstallText+"\n\nDownload-Seite jetzt öffnen?",AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes)
+   if(MessageBox.Show(owner,Texte.Get(TextId.AskOpenDownload,TextId.ReinstallText),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Warning)==DialogResult.Yes)
     OpenPage(null);
    return false;
   }
-  if(MessageBox.Show(owner,PendingText+"\n\n"+AppInfo.FullName+" stellt jetzt die vorherige Version wieder her und startet danach neu.\n\nJetzt wiederherstellen?",
+  if(MessageBox.Show(owner,Texte.Get(TextId.AskRepair,TextId.PendingText),
    AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes)return false;
   try {Repair(dir);return true;}
   catch(Exception ex) {
    Log.Write("Update","Wiederherstellung nicht gestartet: "+ex.Message);
-   MessageBox.Show(owner,ex.Message,AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+   MessageBox.Show(owner,Texte.Message(ex),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
    return false;
   }
  }
 
  static void Repair(string dir) {
-  if(InProjectFolder)throw new Exception("Im Projektordner wird nichts zurückgesetzt.");
+  if(InProjectFolder)throw new Exception(Texte.German(TextId.ProjectNoRestore));
   bool protectedDir=IsProtectedDir(dir);
   if(IsElevated&&!(AlwaysElevated&&protectedDir))
-   throw new Exception(AlwaysElevated
-    ?"Die vorherige Version lässt sich nicht automatisch wiederherstellen. Bitte "+AppInfo.FullName+" neu herunterladen."
-    :AppInfo.FullName+" läuft gerade mit Administratorrechten.");
+   throw new Exception(AlwaysElevated?Texte.German(TextId.CannotRestoreAuto):Texte.German(TextId.RunningElevatedShort));
   if(protectedDir&&LegacyWithoutHash(dir))throw new Exception(ReinstallText);
   string exe=Application.ExecutablePath;
   bool writable=CanWrite(Path.GetDirectoryName(exe));
   // Sicherungen aus dem Temp-Ordner nie mit Administratorrechten zurückkopieren (jedes Programm des Benutzers könnte
   // sie verändert haben); dort hat das Update ohne Adminrechte gearbeitet, also reichen sie auch jetzt.
   if(!protectedDir&&!writable)
-   throw new Exception("Die vorherige Version lässt sich nicht automatisch wiederherstellen. Bitte "+AppInfo.FullName+" neu herunterladen.");
+   throw new Exception(Texte.German(TextId.CannotRestoreAuto));
   bool elevated=protectedDir;
   string attemptId=Guid.NewGuid().ToString("N");
   int pid=Process.GetCurrentProcess().Id;
@@ -1241,6 +1247,7 @@ static class UpdateCheck {
   Var(vars,"Work",dir);
   Var(vars,"Exe",exe);
   Var(vars,"ManualName",ManualName);
+  Var(vars,"ManualEnName",ManualEnName);
   Var(vars,"LockName",LockName);
   Var(vars,"TargetId",TargetId);
   Var(vars,"Log",LogFor(attemptId));
@@ -1262,7 +1269,7 @@ static class UpdateCheck {
    return;
   }
   // Neustart mit normalen Rechten über den Neustarthelfer (liest das Ergebnis aus dem geschützten Ordner)
-  StartElevated(start,pid,"",exe,dir,attemptId,"Wiederherstellung",LogFor(attemptId));
+  StartElevated(start,pid,"",exe,dir,attemptId,TextId.WordRestore,LogFor(attemptId));
  }
 
  // Arbeitsordner abgebrochener Versuche (älter als ein Tag) im Temp-Ordner entfernen; Ordner mit offener
@@ -1288,10 +1295,10 @@ static class UpdateCheck {
  static ProcessStartInfo PowerShell(string script) {
   string system=Environment.GetFolderPath(Environment.SpecialFolder.System);
   string ps=Path.Combine(system,@"WindowsPowerShell\v1.0\powershell.exe");
-  if(!File.Exists(ps))throw new Exception("Windows PowerShell wurde nicht gefunden.");
+  if(!File.Exists(ps))throw new Exception(Texte.German(TextId.PowerShellMissing));
   string arguments="-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand "+
    Convert.ToBase64String(Encoding.Unicode.GetBytes(Compact(script)));
-  if(arguments.Length>32000)throw new Exception("Das Update-Skript ist zu lang.");
+  if(arguments.Length>32000)throw new Exception(Texte.German(TextId.ScriptTooLong));
   return new ProcessStartInfo(ps,arguments){UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=system};
  }
 
@@ -1310,7 +1317,7 @@ static class UpdateCheck {
  static void Var(StringBuilder sb,string name,string value) {
   sb.Append('$').Append(name).Append(" = '");
   foreach(char c in value??"") {
-   if(c=='\n'||c=='\r')throw new Exception("Ungültiger Pfad für das Update.");
+   if(c=='\n'||c=='\r')throw new Exception(Texte.German(TextId.InvalidPath));
    sb.Append(c);
    // PowerShell nimmt auch typografische einfache Anführungszeichen als Begrenzer: verdoppeln
    if(c=='\''||c=='‘'||c=='’'||c=='‚'||c=='‛')sb.Append(c);
@@ -1318,7 +1325,7 @@ static class UpdateCheck {
   sb.Append("'\n");
  }
 
- const string NoZip="Im Release ist keine passende ZIP-Datei.";
+ static string NoZip {get {return Texte.German(TextId.NoZip);}}
 
  // Ergebnis des letzten Updates ("OK x", "FEHLER …", "ZURUECK …", "OFFEN …") nach dem Neustart mit --nach-update
  // Das Ergebnis ist eine kurze Zeile: höchstens 16 KB lesen (ein größerer Inhalt gilt als unbekanntes Ergebnis)
@@ -1346,9 +1353,9 @@ static class UpdateCheck {
  // InstallLoader: steht mit den Werten auf der Befehlszeile; liest $ScriptFile einmal in den Speicher, prüft die SHA-256
  //   gegen $ScriptHash und führt genau diese Bytes aus. Weicht sie ab oder fehlt die Datei, wird nichts verändert.
  // InstallScript: Davor setzt das Programm $ProcessId, $Zip, $ZipSize, $Manifest, $Exe, $Version, $Sha256, $AssetName,
- //   $MainKey, $ReserveKey, $LockName, $TargetId, $TempRoot, $Log, $Work, $ExeName, $ManualName, $Elevated, $Tray.
- // RepairScript: Wiederherstellung nach einem nicht abgeschlossenen Update ($ProcessId, $Work, $Exe, $ManualName,
- //   $TargetId, $Log, $Elevated, $Tray). Ziele nur EXE oder Liesmich, Sicherungen nur aus <Work>\Alt\<Nummer>;
+ //   $MainKey, $ReserveKey, $LockName, $TargetId, $TempRoot, $Log, $Work, $ExeName, $ManualName, $ManualEnName, $Elevated, $Tray.
+ // RepairScript: Wiederherstellung nach einem nicht abgeschlossenen Update ($ProcessId, $Work, $Exe, $ManualName, $ManualEnName,
+ //   $TargetId, $Log, $Elevated, $Tray). Ziele nur EXE, Liesmich oder Readme, Sicherungen nur aus <Work>\Alt\<Nummer>;
  //   im Projektordner nie. Ergebnis: ZURUECK, FEHLER (nichts verändert) oder OFFEN (kein Neustart).
  // RestartScript: Neustart nach einem Update mit Administratorrechten, selbst mit normalen Rechten
  //   ($ProcessId, $Installer, $Attempt, $Exe, $Log, $Work, $Tray); startet nur bei OK/FEHLER/ZURUECK ohne Merker.
@@ -1706,6 +1713,8 @@ try {
   $pairs = @(,@($exeEntry, $Exe, 33554432))
   $manualEntry = Find-Entry $ManualName 1048576
   if ($manualEntry) { $pairs += ,@($manualEntry, (Join-Path $target $ManualName), 1048576) }
+  $manualEnEntry = Find-Entry $ManualEnName 1048576
+  if ($manualEnEntry) { $pairs += ,@($manualEnEntry, (Join-Path $target $ManualEnName), 1048576) }
   # unter der Sperre erneut nach offenen Wiederherstellungen fuer dieses Ziel suchen (ein anderer Versuch kann seit
   # der Vorpruefung im Programm abgebrochen sein); Treffer oder fehlgeschlagene Pruefung = nichts austauschen
   $open = $null
@@ -2037,7 +2046,7 @@ try {
       throw
     }
   }
-  $allowed = @($Exe, (Join-Path $target $ManualName))
+  $allowed = @($Exe, (Join-Path $target $ManualName), (Join-Path $target $ManualEnName))
   $journal = Join-Path $Work 'Wiederherstellung.txt'
   # Journal vollstaendig und streng pruefen, bevor irgendetwas zurueckgesetzt wird (dieselben Regeln wie im Programm,
   # ReadMarker/ReadJournal). Passt etwas nicht: Stand ungeklaert, Merker bleibt, kein Neustart (OFFEN).
@@ -2328,8 +2337,8 @@ if ($Tray) { Start-Program $true }
 else { Start-Program $false }
 ";
 
- // Aus dem Release-Text nur den Abschnitt "## Änderungen", Punkte als "•", ohne Markdown
- internal static string ExtractNotes(string body) {
+ // Aus dem Release-Text nur einen Abschnitt ("## Änderungen" bzw. "## Changes"), Punkte als "•", ohne Markdown
+ internal static string ExtractNotes(string body,string heading) {
   if(String.IsNullOrEmpty(body))return "";
   var lines=body.Replace("\r\n","\n").Split('\n');
   var sb=new StringBuilder();
@@ -2338,7 +2347,7 @@ else { Start-Program $false }
    string l=raw.Trim();
    if(l.StartsWith("#")) {
     if(inside)break;
-    inside=l.TrimStart('#').Trim().StartsWith("Änderungen",StringComparison.OrdinalIgnoreCase);
+    inside=l.TrimStart('#').Trim().StartsWith(heading,StringComparison.OrdinalIgnoreCase);
     continue;
    }
    if(!inside||l.Length==0)continue;
@@ -2365,16 +2374,16 @@ sealed class UpdateStatus {
  // Stand aus einer Ausnahme der Prüfung: feste Kurzmeldung, Originaltext in den Details
  public static UpdateStatus FromError(Exception ex) {
   if(ex is UpdateCheck.PreReleaseOnlyException)
-   return new UpdateStatus(UpdateKind.PreRelease,"Nur Vorabversionen","Noch keine fertige Version.");
+   return new UpdateStatus(UpdateKind.PreRelease,Texte.Get(TextId.PreReleaseOnly),Texte.Get(TextId.NoFinalVersion));
   string shortText=ex.Message??"";
   string more=ex.Data.Contains("Detail")?ex.Data["Detail"] as string:null;
   // Unbekannter Fehler: kein eigener Text, nur "Details" mit der Originalmeldung
   if(more==null&&!IsShort(shortText)){more=shortText;shortText="";}
-  return new UpdateStatus(UpdateKind.Failed,"Prüfung nicht möglich",shortText,more);
+  return new UpdateStatus(UpdateKind.Failed,Texte.Get(TextId.CheckNotPossible),Texte.Local(shortText),more);
  }
  static bool IsShort(string t) {
-  foreach(string k in new[]{"Nicht erreichbar.","Keine Verbindung.","Keine Antwort.","Zu viele Anfragen.","Antwort unlesbar."})
-   if(t==k)return true;
+  foreach(var k in new[]{TextId.NetUnreachable,TextId.NetNoConnection,TextId.NetNoAnswer,TextId.NetTooMany,TextId.NetUnreadable})
+   if(t==Texte.German(k))return true;
   return false;
  }
 }
@@ -2498,9 +2507,9 @@ class UpdateBar:Control {
   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
   BackColor=Ui.Bg;
   Font=Ui.UiSemibold;
-  Install=new ModernButton("Jetzt aktualisieren",ButtonKind.Primary,Glyphs.Download);
-  Page=new ModernButton("Release-Seite",ButtonKind.Secondary,Glyphs.Link);
-  Later=new ModernButton("Später",ButtonKind.Secondary,null);
+  Install=new ModernButton(Texte.Get(TextId.UpdateNow),ButtonKind.Primary,Glyphs.Download);
+  Page=new ModernButton(Texte.Get(TextId.ReleasePage),ButtonKind.Secondary,Glyphs.Link);
+  Later=new ModernButton(Texte.Get(TextId.Later),ButtonKind.Secondary,null);
   foreach(var b in new[]{Install,Page,Later}) {
    b.Margin=Padding.Empty;
    b.Height=Ui.Px(32);
@@ -2542,7 +2551,7 @@ class UpdateBar:Control {
   int room=Math.Max(10,right-x);
   if(newVersion!=null&&TextRenderer.MeasureText(g,Text,Font,new Size(int.MaxValue,Height),flags|TextFormatFlags.NoPadding).Width>room) {
    // zweizeilig: Zeilen mit NoPadding messen und als Block senkrecht mittig setzen
-   string top="Neue Version "+newVersion,bottom="Installiert ist "+AppInfo.Version;
+   string top=Texte.Get(TextId.NewVersion,newVersion),bottom=Texte.Get(TextId.InstalledIs,AppInfo.Version);
    Font small=Ui.UiFont;
    int h1=TextRenderer.MeasureText(g,top,Font,new Size(int.MaxValue,Height),flags|TextFormatFlags.NoPadding).Height;
    int h2=TextRenderer.MeasureText(g,bottom,small,new Size(int.MaxValue,Height),flags|TextFormatFlags.NoPadding).Height;

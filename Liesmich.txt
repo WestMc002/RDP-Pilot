@@ -2,6 +2,7 @@
 =================
 Legt in .rdp-Dateien fest, auf welchem Monitor bzw. welchen Monitoren
 eine Remotedesktop-Sitzung startet.
+English: see Readme.txt
 
 Erstellen
 Erstellen.bat per Doppelklick ausführen. Benötigt .NET Framework 4.x (csc.exe).
@@ -67,18 +68,28 @@ Info-Fenster
 Klick auf die Versionsnummer oben öffnet das Info-Fenster mit Version,
 Eckdaten, Anleitung und dem Ordner der Verbindungen.
 
+Sprache
+Die Oberfläche gibt es auf Deutsch und Englisch. Automatisch richtet sich die
+Sprache nach der Windows-Anzeigesprache (Deutsch bei Deutsch, sonst Englisch).
+Im Info-Fenster lässt sie sich in der Zeile "Sprache" fest einstellen
+(Automatisch / Deutsch / English); das Hauptfenster öffnet sich dann gleich in
+der neuen Sprache. "Anleitung" öffnet Liesmich.txt (Deutsch) bzw. Readme.txt
+(Englisch). Fehlerprotokoll und technische Details bleiben deutsch.
+
 Update-Prüfung
 Kurz nach jedem Start wird still auf GitHub geprüft, ob es eine neuere Version
 gibt (github.com/WestMc002/RDP-Pilot, nur lesend, ohne Anmeldung). Gibt es
 eine, erscheint oben im Fenster ein Hinweis mit "Jetzt aktualisieren",
 "Release-Seite" und "Später". "Jetzt aktualisieren" lädt das ZIP, beendet das
-Programm, ersetzt EXE und Liesmich (mit Sicherung) und startet neu; die
+Programm, ersetzt EXE, Liesmich und Readme (mit Sicherung) und startet neu; die
 Verbindungen bleiben unverändert.
 Installiert wird nur eine Version, die der Herausgeber signiert hat: Neben dem
 ZIP liegt im Release eine signierte Prüfsumme (RDP-Pilot-<Version>.manifest).
 Fehlt sie oder passt sie nicht, zeigt das Info-Fenster "Nicht signiert." bzw.
 "Signatur ungültig." und es bleibt bei der Release-Seite.
-Übernommen werden nur "RDP Pilot.exe" und "Liesmich.txt", erst nach dem Beenden
+Übernommen werden nur "RDP Pilot.exe", "Liesmich.txt" und "Readme.txt" (ab 1.67;
+beim Update von einer älteren Version kommt Readme.txt erst mit dem nächsten
+Update in den Programmordner), erst nach dem Beenden
 des Programms und jeweils in einem Schritt. Läuft RDP Pilot selbst gerade mit
 Administratorrechten, startet es sich für das Update mit normalen Rechten neu und
 installiert dort. Gibt es auf dem System keine normalen Rechte (Benutzerkonten-
@@ -99,10 +110,16 @@ beschäftigt ist (keine ungespeicherte Monitorauswahl, kein Dialog offen; sonst
 wird alle 5 Minuten erneut versucht). Danach startet das Programm von selbst neu.
 Liegt das Programm unter "Programme", fragt Windows bei jedem Update nach
 Administratorrechten.
-Gespeichert wird das unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
+Gespeichert wird das (wie die Sprache) unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.67  Deutsch und Englisch: Die Oberfläche (Fenster, Meldungen, Rückfragen, Tooltips,
+      Info-Fenster und Hinweisleiste) gibt es jetzt auch auf Englisch. Die Sprache
+      richtet sich nach Windows; im Info-Fenster lässt sie sich unter "Sprache" fest
+      einstellen (Automatisch / Deutsch / English). Neu: englische Anleitung Readme.txt
+      (im ZIP und beim Update); "Anleitung" öffnet die Datei in der eingestellten Sprache.
+      Fehlerprotokoll und Details bleiben deutsch.
 1.66  Keine Programmänderungen. Neu veröffentlicht, damit sich der Neustart mit
       normalen Rechten über den Explorer (seit 1.64) bei einem Update ausprobieren lässt.
 1.64  Update: Der Neustart mit normalen Rechten läuft jetzt über den Explorer (wie ein
