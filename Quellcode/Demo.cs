@@ -21,7 +21,8 @@ namespace RDPilot {
 // Echte Verbindungen und die echte Monitoranordnung werden nicht verwendet und nicht verändert:
 // Die Verbindungen liegen in einem Temp-Ordner, die Monitore sind fest vorgegeben (drei Monitore, Mitte primär).
 // Ablage: hell.png / dunkel.png (Hauptfenster), liste-hell.png / liste-dunkel.png (aufgeklappte Verbindungsliste),
-// info-hell.png / info-dunkel.png (Info-Fenster).
+// info-hell.png / info-dunkel.png (Info-Fenster), einstellungen-hell.png / einstellungen-dunkel.png (Einstellungen,
+// mit den Vorgaben statt der gespeicherten Werte).
 // Jedes Bild wird einmal vor schwarzem und einmal vor weißem Hintergrund aufgenommen; daraus ergeben sich
 // durchsichtige runde Ecken und der Windows-Schatten.
 static class Demo {
@@ -112,6 +113,18 @@ static class Demo {
       Pump(1200);
       Save(Capture(backdrop,FrameBounds(about),Margin(about),about.Handle),Path.Combine(outDir,"info-"+suffix+".png"));
       about.Close();
+     }
+     Pump(300);
+
+     // Einstellungen
+     using(var settings=new SettingsDialog()) {
+      settings.StartPosition=FormStartPosition.CenterScreen;
+      settings.Show();
+      settings.TopMost=true;
+      settings.Activate();
+      Pump(1200);
+      Save(Capture(backdrop,FrameBounds(settings),Margin(settings),settings.Handle),Path.Combine(outDir,"einstellungen-"+suffix+".png"));
+      settings.Close();
      }
      Pump(300);
     }

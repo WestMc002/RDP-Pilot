@@ -6,7 +6,9 @@ Deutsch: siehe Liesmich.txt
 
 Building
 Double-click Erstellen.bat. Requires .NET Framework 4.x (csc.exe).
-Version number: Major.Minor.Year.MonthDay (e.g. 1.4.2026.1029).
+Version number: Major.Minor.Year.MonthDay (e.g. 1.68.2026.1206). Only
+Major.Minor is displayed (e.g. 1.68); the full number is in the tooltip and in
+the file properties of the EXE. Release, ZIP and tag carry the short version.
 The major version is set in Erstellen.bat (MAJOR); the minor version is raised
 by one on every build automatically (highest existing version + 1).
 If an error occurs, the old EXE stays unchanged; details are in Erstellen.log.
@@ -66,15 +68,30 @@ Drafts: Design (preview images)
 
 About window
 Clicking the version number at the top opens the about window with version,
-key data, manual and the folder of the connections.
+key data, manual, the folder of the connections and the update status.
 
-Language
-The user interface is available in German and English. Automatically, the
-language follows the Windows display language (German for German, otherwise
-English). In the about window, the row "Language" sets it permanently
-(Automatic / Deutsch / English); the main window then reopens in the new
-language right away. "Manual" opens Readme.txt (English) or Liesmich.txt
-(German). The error log and technical details stay in German.
+Settings
+The "Settings" button at the top right opens the settings window. "Save"
+applies the changes ("Saved." appears briefly), "Cancel" discards them; when
+closing with X while changes are open, the program asks first.
+- General / Language: The user interface is available in German and English.
+  "Automatic" follows the Windows display language (German for German,
+  otherwise English), otherwise fixed Deutsch or English. After saving, the
+  main window reopens in the new language right away. "Manual" opens
+  Readme.txt (English) or Liesmich.txt (German). The error log and technical
+  details stay in German.
+- Window / Remember window position (off by default): the window opens at the
+  last used place instead of centered.
+- Window / Default size: "Restore" resets size and position to the initial
+  state right away.
+- Updates / Check automatically and Update automatically (see below).
+
+Window size and position
+RDP Pilot remembers the window size and maximization (also with a different
+display scaling) and opens centered on the last used screen; if that screen is
+not attached, on the screen with the mouse pointer. A window that is too large
+is fitted to the screen. It is saved when closing, before the restart after an
+update and shortly after resizing, only on this PC.
 
 Update check
 Shortly after every start, the program silently checks GitHub for a newer
@@ -100,16 +117,18 @@ fails, the previous version keeps running; details are in the error log
 crash), RDP Pilot restores the previous version after asking on the next
 "Update now"; if nothing had been changed yet, RDP Pilot cleans up silently.
 In the about window, the row "Updates" shows the status and the last check,
-"Check now" checks manually, "Check automatically" turns the check off.
-If an error occurs, a short message is shown there, the exact cause under
-"Details".
+"Check now" checks manually. If an error occurs, a short message is shown there,
+the exact cause under "Details". If the automatic check is off, it shows
+"Automatic check off" (the last check in the tooltip).
+In the settings (card "Updates"), "Check automatically" turns the check at
+start off.
 Update automatically (off by default, only together with "Check automatically"):
 a new version is installed without asking as soon as the program is not busy
 (no unsaved monitor selection, no dialog open; otherwise it tries again every
 5 minutes). The program then restarts by itself.
 If the program is located under "Program Files", Windows asks for administrator
 rights on every update.
-This (like the language) is stored in %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
+This (like language and window) is stored in %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
 Without internet everything stays as usual, no error message appears.
 
 Versions

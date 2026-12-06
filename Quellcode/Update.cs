@@ -48,6 +48,12 @@ static class UpdateSettings {
  public static readonly List<string> Files=new List<string>(); // gemerkte .rdp-Dateien aus anderen Ordnern
  public static string LastFile;                                // zuletzt gewählte Verbindung
  public static UiLanguage Language=UiLanguage.Auto;            // Sprache der Oberfläche (INI "Sprache": Auto, DE, EN)
+ // Fenstergröße und -position des Hauptfensters (Globale Richtlinien › Fenstergröße und -position): normale Größe
+ // in Pixeln bei der gespeicherten Skalierung (Prozent), maximiert, Bildschirm (Gerätename), optional die Position
+ // relativ zum Arbeitsbereich; Layout-Version 0 = noch nichts gespeichert. Nur lokal.
+ public static int WindowWidth,WindowHeight,WindowScale,WindowX,WindowY,WindowLayout;
+ public static bool WindowMaximized,WindowRememberPosition;
+ public static string WindowScreen="";
  public const int MaxFiles=30;
  static bool loaded;
 
@@ -88,6 +94,15 @@ static class UpdateSettings {
     else if(key.Equals("Zuletzt",StringComparison.OrdinalIgnoreCase))LastFile=value.Length>0?value:null;
     else if(key.Equals("UpdateAutoInstall",StringComparison.OrdinalIgnoreCase))AutoInstall=value=="1";
     else if(key.Equals("Sprache",StringComparison.OrdinalIgnoreCase))Language=Texte.ParseLanguage(value);
+    else if(key.Equals("FensterBreite",StringComparison.OrdinalIgnoreCase))WindowWidth=Int(value);
+    else if(key.Equals("FensterHoehe",StringComparison.OrdinalIgnoreCase))WindowHeight=Int(value);
+    else if(key.Equals("FensterSkalierung",StringComparison.OrdinalIgnoreCase))WindowScale=Int(value);
+    else if(key.Equals("FensterX",StringComparison.OrdinalIgnoreCase))WindowX=Int(value);
+    else if(key.Equals("FensterY",StringComparison.OrdinalIgnoreCase))WindowY=Int(value);
+    else if(key.Equals("FensterLayout",StringComparison.OrdinalIgnoreCase))WindowLayout=Int(value);
+    else if(key.Equals("FensterMaximiert",StringComparison.OrdinalIgnoreCase))WindowMaximized=value=="1";
+    else if(key.Equals("FensterPositionMerken",StringComparison.OrdinalIgnoreCase))WindowRememberPosition=value=="1";
+    else if(key.Equals("FensterBildschirm",StringComparison.OrdinalIgnoreCase))WindowScreen=value;
     else if(key.Equals("UpdateLast",StringComparison.OrdinalIgnoreCase)) {
      DateTime d;
      if(DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out d))Last=d;
@@ -104,11 +119,29 @@ static class UpdateSettings {
    if(Last!=DateTime.MinValue)sb.Append("UpdateLast=").Append(Last.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)).Append("\r\n");
    sb.Append("UpdateAutoInstall=").Append(AutoInstall?"1":"0").Append("\r\n");
    sb.Append("Sprache=").Append(Texte.LanguageKey(Language)).Append("\r\n");
+   if(WindowLayout>0) {
+    sb.Append("FensterLayout=").Append(WindowLayout.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+    sb.Append("FensterBreite=").Append(WindowWidth.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+    sb.Append("FensterHoehe=").Append(WindowHeight.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+    sb.Append("FensterSkalierung=").Append(WindowScale.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+    sb.Append("FensterMaximiert=").Append(WindowMaximized?"1":"0").Append("\r\n");
+    sb.Append("FensterBildschirm=").Append(Clean(WindowScreen)).Append("\r\n");
+    sb.Append("FensterX=").Append(WindowX.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+    sb.Append("FensterY=").Append(WindowY.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   }
+   sb.Append("FensterPositionMerken=").Append(WindowRememberPosition?"1":"0").Append("\r\n");
    foreach(string f in Files)sb.Append("Datei=").Append(f).Append("\r\n");
    if(!String.IsNullOrEmpty(LastFile))sb.Append("Zuletzt=").Append(LastFile).Append("\r\n");
    File.WriteAllText(FilePath,sb.ToString(),new UTF8Encoding(false));
   } catch {}
  }
+
+ static int Int(string value) {
+  int v;
+  return Int32.TryParse(value,NumberStyles.Integer,CultureInfo.InvariantCulture,out v)?v:0;
+ }
+ // Gerätename ohne Zeilenumbrüche (eine Zeile je Eintrag)
+ static string Clean(string value){return (value??"").Replace("\r","").Replace("\n","");}
 }
 
 // Fragt nur die öffentliche GitHub-Schnittstelle ab (ohne Anmeldung, es werden keine Daten übertragen).
@@ -2391,10 +2424,7 @@ sealed class UpdateStatus {
 // Verbindung des Info-Fensters zur Update-Prüfung im Hauptfenster
 sealed class UpdateHooks {
  public Func<UpdateStatus> Status;
- public Func<bool> Auto;
- public Action<bool> SetAuto;
- public Func<bool> AutoInstall;          // "Automatisch aktualisieren"; ohne diese Hooks fehlt die Zeile
- public Action<bool> SetAutoInstall;
+ public Func<bool> Auto;                 // "Automatisch prüfen" (aus: "Automatische Prüfung aus" im Info-Fenster)
  public Func<Task<UpdateStatus>> CheckNow;
  public Func<bool> CanInstall;
  public Action Install;
@@ -2551,7 +2581,7 @@ class UpdateBar:Control {
   int room=Math.Max(10,right-x);
   if(newVersion!=null&&TextRenderer.MeasureText(g,Text,Font,new Size(int.MaxValue,Height),flags|TextFormatFlags.NoPadding).Width>room) {
    // zweizeilig: Zeilen mit NoPadding messen und als Block senkrecht mittig setzen
-   string top=Texte.Get(TextId.NewVersion,newVersion),bottom=Texte.Get(TextId.InstalledIs,AppInfo.Version);
+   string top=Texte.Get(TextId.NewVersion,newVersion),bottom=Texte.Get(TextId.InstalledIs,AppInfo.DisplayVersion);
    Font small=Ui.UiFont;
    int h1=TextRenderer.MeasureText(g,top,Font,new Size(int.MaxValue,Height),flags|TextFormatFlags.NoPadding).Height;
    int h2=TextRenderer.MeasureText(g,bottom,small,new Size(int.MaxValue,Height),flags|TextFormatFlags.NoPadding).Height;

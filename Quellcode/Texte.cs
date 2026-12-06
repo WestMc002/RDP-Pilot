@@ -23,10 +23,13 @@ enum TextId {
  // Allgemein und Meldungsfenster
  Ok,Cancel,Yes,No,Retry,Ignore,Details,Less,PrimaryMark,VersionX,AppDescription,
  // Info-Fenster
- AboutTitle,RowDeveloper,RowBuilt,RowTheme,ThemeDark,ThemeLight,ThemeFollowsWindows,RowLanguage,LanguageAuto,RowProgram,
- Manual,Connections,Close,NoManual,TipLanguage,
+ AboutTitle,RowDeveloper,RowBuilt,RowTheme,ThemeDark,ThemeLight,ThemeFollowsWindows,LanguageAuto,RowProgram,
+ Manual,Connections,Close,NoManual,FullVersionTip,AutoCheckOff,
  Updates,CheckNow,Update,ReleasePage,TipInstallAbout,TipReleasePage,AutoCheck,AutoInstall,AutoInstallHint,CheckingGitHub,
  LastChecked,Current,NotYetChecked,VersionAvailable,UpdateFailedShort,PreReleaseOnly,NoFinalVersion,CheckNotPossible,
+ // Einstellungen
+ Settings,TipSettings,CardGeneral,CardWindow,LanguageTitle,LanguageHint,RememberPosition,RememberPositionHint,DefaultSize,
+ DefaultSizeHint,RestoreButton,AutoCheckHint,SettingsSaved,DiscardChanges,
  // Hinweisleiste
  UpdateNow,Later,NewVersion,InstalledIs,BarText,BarPending,BarElevatedRestart,NotInstalledProblem,TipInstallBar,TipLater,
  NotesOnPage,ChangesHeader,LoadingVersion,LoadingVersionPercent,
@@ -188,16 +191,14 @@ static class Texte {
   {TextId.ThemeDark,new Translation("dunkel","dark")},
   {TextId.ThemeLight,new Translation("hell","light")},
   {TextId.ThemeFollowsWindows,new Translation("{0} (folgt Windows)","{0} (follows Windows)")},
-  {TextId.RowLanguage,new Translation("Sprache","Language")},
   {TextId.LanguageAuto,new Translation("Automatisch ({0})","Automatic ({0})")},
   {TextId.RowProgram,new Translation("Programm","Program")},
   {TextId.Manual,new Translation("Anleitung","Manual")},
   {TextId.Connections,new Translation("Verbindungen","Connections")},
   {TextId.Close,new Translation("Schließen","Close")},
   {TextId.NoManual,new Translation("Keine Anleitung im Programmordner gefunden.","No manual found in the program folder.")},
-  {TextId.TipLanguage,new Translation(
-   "Sprache der Oberfläche. Automatisch: Deutsch bei deutscher Windows-Anzeigesprache, sonst Englisch.",
-   "Language of the user interface. Automatic: German if Windows is set to German, otherwise English.")},
+  {TextId.FullVersionTip,new Translation("Vollständige Versionsnummer: {0}","Full version number: {0}")},
+  {TextId.AutoCheckOff,new Translation("Automatische Prüfung aus","Automatic check off")},
   {TextId.Updates,new Translation("Updates","Updates")},
   {TextId.CheckNow,new Translation("Jetzt prüfen","Check now")},
   {TextId.Update,new Translation("Aktualisieren","Update")},
@@ -220,6 +221,32 @@ static class Texte {
   {TextId.PreReleaseOnly,new Translation("Nur Vorabversionen","Pre-releases only")},
   {TextId.NoFinalVersion,new Translation("Noch keine fertige Version.","No final version yet.")},
   {TextId.CheckNotPossible,new Translation("Prüfung nicht möglich","Check not possible")},
+
+  // Einstellungen
+  {TextId.Settings,new Translation("Einstellungen","Settings")},
+  {TextId.TipSettings,new Translation("Sprache, Fenster und Updates einstellen.","Set the language, window and updates.")},
+  {TextId.CardGeneral,new Translation("Allgemein","General")},
+  {TextId.CardWindow,new Translation("Fenster","Window")},
+  {TextId.LanguageTitle,new Translation("Sprache","Language")},
+  {TextId.LanguageHint,new Translation(
+   "Automatisch richtet sich nach der Anzeigesprache von Windows. Nach dem Speichern öffnet sich das Fenster in der neuen Sprache.",
+   "Automatic follows the Windows display language. After saving, the window reopens in the new language.")},
+  {TextId.RememberPosition,new Translation("Fensterposition merken","Remember window position")},
+  {TextId.RememberPositionHint,new Translation(
+   "Aus: Das Fenster öffnet mittig auf dem Bildschirm, auf dem es zuletzt war. Ein: Es öffnet genau dort, wo es zuletzt war.",
+   "Off: the window opens centred on the screen it was last on. On: it opens exactly where it was last.")},
+  {TextId.DefaultSize,new Translation("Standardgröße","Default size")},
+  {TextId.DefaultSizeHint,new Translation(
+   "Setzt das Fenster auf die Standardgröße zurück, mittig auf dem aktuellen Bildschirm.",
+   "Resets the window to its default size, centred on the current screen.")},
+  {TextId.RestoreButton,new Translation("Wiederherstellen","Restore")},
+  {TextId.AutoCheckHint,new Translation(
+   "Kurz nach jedem Start still auf GitHub nach einer neuen Version suchen.",
+   "Quietly check GitHub for a new version shortly after every start.")},
+  {TextId.SettingsSaved,new Translation("Gespeichert.","Saved.")},
+  {TextId.DiscardChanges,new Translation(
+   "Die Änderungen sind noch nicht gespeichert.\r\n\r\nÄnderungen verwerfen?",
+   "The changes have not been saved yet.\r\n\r\nDiscard changes?")},
 
   // Hinweisleiste
   {TextId.UpdateNow,new Translation("Jetzt aktualisieren","Update now")},

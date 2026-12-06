@@ -6,7 +6,9 @@ English: see Readme.txt
 
 Erstellen
 Erstellen.bat per Doppelklick ausführen. Benötigt .NET Framework 4.x (csc.exe).
-Versionsnummer: Haupt.Neben.Jahr.MonatTag (z.B. 1.4.2026.1029).
+Versionsnummer: Haupt.Neben.Jahr.MonatTag (z.B. 1.68.2026.1206). Angezeigt wird
+nur Haupt.Neben (z.B. 1.68), die vollständige Nummer steht im Tooltip und in den
+Dateieigenschaften der EXE. Release, ZIP und Tag tragen die kurze Version.
 Die Hauptversion steht in Erstellen.bat (MAJOR), die Nebenversion wird bei
 jedem Erstellen automatisch um eins erhöht (höchste vorhandene Version + 1).
 Bei Fehlern bleibt die alte EXE unverändert; Details stehen in Erstellen.log.
@@ -66,15 +68,32 @@ Entwürfe: Design (Vorschaubilder)
 
 Info-Fenster
 Klick auf die Versionsnummer oben öffnet das Info-Fenster mit Version,
-Eckdaten, Anleitung und dem Ordner der Verbindungen.
+Eckdaten, Anleitung, dem Ordner der Verbindungen und dem Update-Stand.
 
-Sprache
-Die Oberfläche gibt es auf Deutsch und Englisch. Automatisch richtet sich die
-Sprache nach der Windows-Anzeigesprache (Deutsch bei Deutsch, sonst Englisch).
-Im Info-Fenster lässt sie sich in der Zeile "Sprache" fest einstellen
-(Automatisch / Deutsch / English); das Hauptfenster öffnet sich dann gleich in
-der neuen Sprache. "Anleitung" öffnet Liesmich.txt (Deutsch) bzw. Readme.txt
-(Englisch). Fehlerprotokoll und technische Details bleiben deutsch.
+Einstellungen
+Die Schaltfläche "Einstellungen" oben rechts öffnet das Einstellungsfenster.
+"Speichern" übernimmt die Änderungen ("Gespeichert." erscheint kurz),
+"Abbrechen" verwirft sie; beim Schließen mit X wird bei offenen Änderungen
+nachgefragt.
+- Allgemein / Sprache: Die Oberfläche gibt es auf Deutsch und Englisch.
+  "Automatisch" richtet sich nach der Windows-Anzeigesprache (Deutsch bei
+  Deutsch, sonst Englisch), sonst fest Deutsch oder English. Nach dem Speichern
+  öffnet sich das Hauptfenster gleich in der neuen Sprache. "Anleitung" öffnet
+  Liesmich.txt (Deutsch) bzw. Readme.txt (Englisch). Fehlerprotokoll und
+  technische Details bleiben deutsch.
+- Fenster / Fensterposition merken (Standard aus): Das Fenster öffnet sich an
+  der zuletzt verwendeten Stelle statt mittig.
+- Fenster / Standardgröße: "Wiederherstellen" setzt Größe und Position sofort
+  auf den Ausgangszustand zurück.
+- Updates / Automatisch prüfen und Automatisch aktualisieren (siehe unten).
+
+Fenstergröße und -position
+RDP Pilot merkt sich Fenstergröße und Maximierung (auch bei anderer
+Bildschirmskalierung) und öffnet sich mittig auf dem zuletzt verwendeten
+Bildschirm; ist dieser nicht angeschlossen, auf dem Bildschirm mit dem
+Mauszeiger. Ein zu großes Fenster wird an den Bildschirm angepasst.
+Gespeichert wird beim Schließen, vor dem Neustart nach einem Update und kurz
+nach dem Ändern der Größe, nur auf diesem PC.
 
 Update-Prüfung
 Kurz nach jedem Start wird still auf GitHub geprüft, ob es eine neuere Version
@@ -102,18 +121,29 @@ unterbrochen (z. B. durch einen Absturz), stellt RDP Pilot beim nächsten
 "Jetzt aktualisieren" nach Rückfrage die vorherige Version wieder her; hatte es
 noch nichts verändert, räumt RDP Pilot still auf.
 Im Info-Fenster zeigt die Zeile "Updates" den Stand und die letzte Prüfung,
-"Jetzt prüfen" prüft von Hand, "Automatisch prüfen" schaltet die Prüfung ab.
-Bei einem Fehler steht dort eine kurze Meldung, die genaue Ursache unter "Details".
+"Jetzt prüfen" prüft von Hand. Bei einem Fehler steht dort eine kurze Meldung,
+die genaue Ursache unter "Details". Ist die automatische Prüfung aus, steht dort
+"Automatische Prüfung aus" (die letzte Prüfung im Tooltip).
+In den Einstellungen (Karte "Updates") schaltet "Automatisch prüfen" die Prüfung
+beim Start ab.
 Automatisch aktualisieren (Standard aus, nur zusammen mit "Automatisch prüfen"):
 eine neue Version wird ohne Rückfrage installiert, sobald das Programm nicht
 beschäftigt ist (keine ungespeicherte Monitorauswahl, kein Dialog offen; sonst
 wird alle 5 Minuten erneut versucht). Danach startet das Programm von selbst neu.
 Liegt das Programm unter "Programme", fragt Windows bei jedem Update nach
 Administratorrechten.
-Gespeichert wird das (wie die Sprache) unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
+Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Einstellungen.ini.
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.68  Neues Einstellungsfenster (Schaltfläche "Einstellungen" oben rechts) mit den
+      Karten Allgemein (Sprache), Fenster und Updates; Sprache, "Automatisch prüfen"
+      und "Automatisch aktualisieren" sind aus dem Info-Fenster dorthin umgezogen.
+      Das Fenster merkt sich Größe und Maximierung und öffnet sich mittig auf dem
+      zuletzt verwendeten Bildschirm; optional "Fensterposition merken",
+      "Standardgröße wiederherstellen". Die Hinweisleiste für Updates verkleinert
+      das Fenster beim Ausblenden wieder um genau ihre Höhe. Angezeigt wird jetzt die
+      kurze Versionsnummer (z.B. 1.68), die vollständige steht im Tooltip.
 1.67  Deutsch und Englisch: Die Oberfläche (Fenster, Meldungen, Rückfragen, Tooltips,
       Info-Fenster und Hinweisleiste) gibt es jetzt auch auf Englisch. Die Sprache
       richtet sich nach Windows; im Info-Fenster lässt sie sich unter "Sprache" fest

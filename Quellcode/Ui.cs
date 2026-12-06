@@ -483,11 +483,13 @@ public class ModernSelect:Control {
  public class Item {
   public string Title,Detail;
   public object Tag;
+  public bool Plain; // Titel in normaler statt halbfetter Schrift (einfache Auswahl, z. B. Sprache)
  }
  public readonly System.Collections.Generic.List<Item> Items=new System.Collections.Generic.List<Item>();
  int selected=-1;
  bool hover,open;
  public string Placeholder="";
+ public bool ShowIcon=true; // Bildschirm-Symbol links (Verbindungsliste); aus für einfache Auswahlfelder
  public event EventHandler SelectedIndexChanged;
  public ModernSelect() {
   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Selectable,true);
@@ -580,7 +582,7 @@ public class ModernSelect:Control {
   using(var brush=new SolidBrush(fill))
   using(var pen=new Pen(border)) {g.FillPath(brush,path);g.DrawPath(pen,path);}
   int x=Ui.Px(14);
-  if(Ui.IconFont!=null) {
+  if(Ui.IconFont!=null&&ShowIcon) {
    TextRenderer.DrawText(g,"",Ui.IconFont,new Rectangle(x,0,Ui.Px(20),Height),Ui.Accent,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
    x+=Ui.Px(32);
   }
@@ -592,7 +594,7 @@ public class ModernSelect:Control {
    TextRenderer.DrawText(g,Placeholder,Ui.UiFont,area,Ui.Muted,flags);
   } else {
    int maxTitle=TitleWidth(g,item.Title,item.Detail,area.Width);
-   TextRenderer.DrawText(g,item.Title,Ui.UiSemibold,new Rectangle(area.X,0,maxTitle,Height),Ui.TextColor,flags);
+   TextRenderer.DrawText(g,item.Title,item.Plain?Ui.UiFont:Ui.UiSemibold,new Rectangle(area.X,0,maxTitle,Height),Ui.TextColor,flags);
    if(!String.IsNullOrEmpty(item.Detail)) {
     int dx=area.X+maxTitle+Ui.Px(8);
     TextRenderer.DrawText(g,item.Detail,Ui.UiFont,new Rectangle(dx,0,Math.Max(0,area.Right-dx),Height),Ui.Muted,flags);
@@ -655,7 +657,7 @@ public class ModernSelect:Control {
    int x=Ui.Px(14);
    var area=new Rectangle(x,0,item.Width-x-Ui.Px(12),item.Height);
    int maxTitle=TitleWidth(e.Graphics,item.Data.Title,item.Data.Detail,area.Width);
-   TextRenderer.DrawText(e.Graphics,item.Data.Title,Ui.UiSemibold,new Rectangle(area.X,0,maxTitle,item.Height),Ui.TextColor,flags);
+   TextRenderer.DrawText(e.Graphics,item.Data.Title,item.Data.Plain?Ui.UiFont:Ui.UiSemibold,new Rectangle(area.X,0,maxTitle,item.Height),Ui.TextColor,flags);
    if(!String.IsNullOrEmpty(item.Data.Detail)) {
     int dx=area.X+maxTitle+Ui.Px(8);
     TextRenderer.DrawText(e.Graphics,item.Data.Detail,Ui.UiFont,new Rectangle(dx,0,Math.Max(0,area.Right-dx),item.Height),Ui.Muted,flags);

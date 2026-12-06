@@ -21,6 +21,14 @@ public static partial class AppInfo {
  public const string FullName="RDP Pilot";
  public const string Author="Günther Schoder";
  public const string Website="www.westmc002.de";
+ // Angezeigte Version: nur Haupt.Neben (z. B. 1.68); die volle Nummer mit Datum bleibt in der Dateiversion und
+ // steht im Info-Fenster im Tooltip (Globale Richtlinien › Kurze Versionsnummer, Referenz Wake on LAN 1.114)
+ public static string DisplayVersion {get {return ShortVersion(Version);}}
+ // "1.68.2026.1206" -> "1.68"; kurze Nummern bleiben unverändert
+ public static string ShortVersion(string version) {
+  var parts=(version??"").Split('.');
+  return parts.Length>2?parts[0]+"."+parts[1]:version??"";
+ }
 }
 
 static class Program {

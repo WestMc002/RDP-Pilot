@@ -35,6 +35,17 @@
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td><img src="Screenshots/einstellungen-hell.png" alt="Einstellungen, hell"></td>
+    <td><img src="Screenshots/einstellungen-dunkel.png" alt="Einstellungen, dunkel"></td>
+  </tr>
+  <tr>
+    <td align="center">Einstellungen</td>
+    <td align="center">Einstellungen</td>
+  </tr>
+</table>
+
 Autor: Günther Schoder · [www.westmc002.de](https://www.westmc002.de)
 
 ---
@@ -53,7 +64,8 @@ Einmal festlegen, auf welchem Bildschirm – oder auf welchen Bildschirmen – e
 - **Kommandozeile** für Verknüpfungen und Skripte
 - **Windows-11-Design:** heller/dunkler Modus und Windows-Akzentfarbe, Hilfetexte bei Mouseover
 - **Nur verbinden:** startet die Verbindung auf den gerade ausgewählten Monitoren, ohne die Datei zu ändern
-- **Deutsch und Englisch:** Sprache nach Windows oder fest im Info-Fenster (Automatisch / Deutsch / English)
+- **Deutsch und Englisch:** Sprache nach Windows oder fest in den Einstellungen (Automatisch / Deutsch / English)
+- **Einstellungen:** Sprache, Fenster (Position merken, Standardgröße) und Updates in einem eigenen Fenster; Größe und Bildschirm werden gemerkt
 - **Update-Prüfung:** bei jedem Start; auf Wunsch werden neue Versionen automatisch installiert („Automatisch aktualisieren“, Standard aus); installiert werden nur vom Herausgeber signierte Versionen
 
 ## Installation

@@ -20,20 +20,17 @@ public class AboutDialog:Form {
  // Raster der Angaben-Karte: Zeilenabstand 26, Spalte der Beschriftungen 118 (× Skalierung)
  static int RowHeight{get{return Ui.Px(26);}}
  static int LabelWidth{get{return Ui.Px(118);}}
- // Update-Prüfung des Hauptfensters (Stand, "Jetzt prüfen", automatisch prüfen); null = ohne Updates-Zeilen
+ // Update-Prüfung des Hauptfensters (Stand, "Jetzt prüfen"); null = ohne Updates-Zeile
  internal static UpdateHooks Updates;
 
- // Rückgabe true: Die Sprache wurde umgestellt (das Hauptfenster öffnet sich dann neu in der neuen Sprache)
- public static bool ShowFor(Form owner,string folder) {
-  if(open!=null){open.Activate();return false;}
+ public static void ShowFor(Form owner,string folder) {
+  if(open!=null){open.Activate();return;}
   using(var d=new AboutDialog(folder)) {
    open=d;
    try {d.ShowDialog(owner);}
    finally {open=null;}
-   return d.languageChanged;
   }
  }
- bool languageChanged;
 
  // GS-Logo (Info-Fenster und Footer): Resources\GS-Logo.png neben der EXE, sonst das eingebettete Logo
  static Image gsLogo;
@@ -75,9 +72,6 @@ public class AboutDialog:Form {
   var updates=Demo.Active?new UpdateHooks{
    Status=()=>new UpdateStatus(UpdateKind.Current,Texte.Get(TextId.Current),today),
    Auto=()=>true,
-   SetAuto=on=>{},
-   AutoInstall=()=>false,
-   SetAutoInstall=on=>{},
    CheckNow=()=>System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current,Texte.Get(TextId.Current),today)),
    CanInstall=()=>false
   }:Updates;
@@ -91,21 +85,23 @@ public class AboutDialog:Form {
 
   Controls.Add(new Label{Text=AppInfo.FullName,Font=Ui.TitleFont,ForeColor=Ui.TextColor,BackColor=Ui.Bg,TextAlign=ContentAlignment.MiddleCenter,Location=new Point(0,y),Size=new Size(W,Ui.Px(38)),UseMnemonic=false});
   y+=Ui.Px(38);
-  Controls.Add(new Label{Text=Texte.Get(TextId.VersionX,AppInfo.Version),Font=Ui.UiFont,ForeColor=Ui.Accent,BackColor=Ui.Bg,TextAlign=ContentAlignment.MiddleCenter,Location=new Point(0,y),Size=new Size(W,Ui.Px(26))});
+  // Angezeigt wird nur Haupt.Neben; die volle Nummer mit Datum steht im Tooltip (Kurze Versionsnummer)
+  var versionLabel=new Label{Text=Texte.Get(TextId.VersionX,AppInfo.DisplayVersion),Font=Ui.UiFont,ForeColor=Ui.Accent,BackColor=Ui.Bg,TextAlign=ContentAlignment.MiddleCenter,Location=new Point(0,y),Size=new Size(W,Ui.Px(26))};
+  Controls.Add(versionLabel);
   y+=Ui.Px(40);
 
   // Karte mit Eckdaten: Zeilen im Raster von 26 × Skalierung, darunter die Updates-Zeilen
   int innerW=W-Ui.Px(48)-Ui.Px(28);
-  var table=new TableLayoutPanel{ColumnCount=2,BackColor=Ui.Surface,Location=new Point(Ui.Px(14),Ui.Px(10)),Size=new Size(innerW,5*RowHeight)};
+  var table=new TableLayoutPanel{ColumnCount=2,BackColor=Ui.Surface,Location=new Point(Ui.Px(14),Ui.Px(10)),Size=new Size(innerW,4*RowHeight)};
   table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,LabelWidth));
   table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
   var tip=new ModernToolTip();
+  tip.SetToolTip(versionLabel,Texte.Get(TextId.FullVersionTip,AppInfo.Version));
   string built;
   try {built=Texte.Date(File.GetLastWriteTime(Application.ExecutablePath));} catch {built="-";}
   AddRow(table,tip,Texte.Get(TextId.RowDeveloper),AppInfo.Author);
   AddRow(table,tip,Texte.Get(TextId.RowBuilt),built);
   AddRow(table,tip,Texte.Get(TextId.RowTheme),Texte.Get(TextId.ThemeFollowsWindows,Texte.Get(Ui.Dark?TextId.ThemeDark:TextId.ThemeLight)));
-  AddLanguageRow(table,tip);
   // Bei den Demo-Screenshots kein privater Pfad im Bild
   AddRow(table,tip,Texte.Get(TextId.RowProgram),Demo.Active?Demo.DemoProgramFolder:AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
   card=new Card{Location=new Point(Ui.Px(24),y)};
@@ -153,15 +149,15 @@ public class AboutDialog:Form {
   return null;
  }
 
- // Updates (Globale Richtlinien › Updates › Anzeige, Referenz Dock Pilot):
+ // Updates (Globale Richtlinien › Updates › Anzeige, Referenz Dock Pilot bzw. ab 1.68 Wake on LAN 1.113):
  // Raster wie die Zeilen darüber; Symbol und Überschrift bei uy + 2, zweite Zeile bei uy + 23,
- // Knopf rechts neben beiden Zeilen (Oberkante uy + 8), "Automatisch prüfen" bei uy + 49,
- // "Automatisch aktualisieren" direkt darunter (uy + 49 + 32).
+ // Knopf rechts neben beiden Zeilen (Oberkante uy + 8); die Karte endet nach dieser Zeile (S(49)).
+ // "Automatisch prüfen" und "Automatisch aktualisieren" stehen seit 1.68 in den Einstellungen; ist die Prüfung aus,
+ // steht bei "Aktuell" und "Noch nicht geprüft" "Automatische Prüfung aus" (Datum der letzten Prüfung im Tooltip).
  // Bei Fehlern kurze Meldung mit "Details", die ein graues Feld mit dem Originaltext aufklappen.
  Panel AddUpdateRows(UpdateHooks updates,int width) {
   int uy=0,x0=LabelWidth+3; // Beginn der Werte wie in der Tabelle darüber (Spalte + Zellenrand)
-  bool hasAutoInstall=updates.AutoInstall!=null&&updates.SetAutoInstall!=null;
-  var panel=new Panel{BackColor=Ui.Surface,Size=new Size(width,Ui.Px(49)+Ui.Px(32)+(hasAutoInstall?Ui.Px(32):0))};
+  var panel=new Panel{BackColor=Ui.Surface,Size=new Size(width,Ui.Px(49))};
   var titleFont=new Font("Segoe UI",9.5f);
   var smallFont=new Font("Segoe UI",8.75f);
   panel.Disposed+=(s,e)=>{titleFont.Dispose();smallFont.Dispose();};
@@ -189,38 +185,6 @@ public class AboutDialog:Form {
   tip.SetToolTip(page,Texte.Get(TextId.TipReleasePage));
   foreach(var b in new[]{check,install,page}){b.Margin=Padding.Empty;b.Height=Ui.Px(30);panel.Controls.Add(b);}
   panel.Controls.Add(glyph);panel.Controls.Add(title);panel.Controls.Add(detail);panel.Controls.Add(more);panel.Controls.Add(box);
-
-  // Automatisch prüfen: Text bündig mit den Werten, Schalter rechtsbündig mit dem Knopf
-  var auto=new ToggleSwitch{BackColor=Ui.Surface};
-  auto.Checked=updates.Auto();
-  var autoText=new Label{Text=Texte.Get(TextId.AutoCheck),ForeColor=Ui.TextColor,BackColor=Ui.Surface,AutoSize=false,
-   TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Cursor=Cursors.Hand,UseMnemonic=false};
-  autoText.Click+=(s,e)=>auto.Checked=!auto.Checked;
-  panel.Controls.Add(autoText);panel.Controls.Add(auto);
-
-  // Automatisch aktualisieren: nur bedienbar, wenn "Automatisch prüfen" an ist (sonst gesperrt und grau)
-  ToggleSwitch install2=null;Label install2Text=null;
-  if(hasAutoInstall) {
-   install2=new ToggleSwitch{BackColor=Ui.Surface};
-   install2.Checked=updates.AutoInstall();
-   install2Text=new Label{Text=Texte.Get(TextId.AutoInstall),ForeColor=Ui.TextColor,BackColor=Ui.Surface,AutoSize=false,
-    TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Cursor=Cursors.Hand,UseMnemonic=false};
-   string hint=Texte.Get(TextId.AutoInstallHint,AppInfo.FullName);
-   tip.SetToolTip(install2,hint);
-   tip.SetToolTip(install2Text,hint);
-   var sw=install2;
-   install2Text.Click+=(s,e)=>{if(sw.Enabled)sw.Checked=!sw.Checked;};
-   install2.CheckedChanged+=(s,e)=>updates.SetAutoInstall(sw.Checked);
-   panel.Controls.Add(install2Text);panel.Controls.Add(install2);
-  }
-  Action syncAutoInstall=()=>{
-   if(install2==null)return;
-   install2.Enabled=auto.Checked;
-   install2Text.ForeColor=auto.Checked?Ui.TextColor:Ui.Muted;
-   install2Text.Cursor=auto.Checked?Cursors.Hand:Cursors.Default;
-  };
-  syncAutoInstall();
-  auto.CheckedChanged+=(s,e)=>{if(updates.SetAuto!=null)updates.SetAuto(auto.Checked);syncAutoInstall();};
 
   bool expanded=false;
   int boxHeight=0;
@@ -250,14 +214,6 @@ public class AboutDialog:Form {
    }
    // aufgeklapptes Feld von x0 bis zum rechten Rand der Werte, Oberkante uy + 46
    box.SetBounds(x0,uy+Ui.Px(46),right-x0,boxHeight);
-   int ay=uy+Ui.Px(49)+(expanded?boxHeight+Ui.Px(8):0);
-   auto.SetBounds(right-auto.Width,ay+(Ui.Px(32)-auto.Height)/2,auto.Width,auto.Height);
-   autoText.SetBounds(x0,ay,Math.Max(Ui.Px(40),auto.Left-Ui.Px(8)-x0),Ui.Px(32));
-   if(install2!=null) {
-    int ay2=ay+Ui.Px(32);
-    install2.SetBounds(right-install2.Width,ay2+(Ui.Px(32)-install2.Height)/2,install2.Width,install2.Height);
-    install2Text.SetBounds(x0,ay2,Math.Max(Ui.Px(40),install2.Left-Ui.Px(8)-x0),Ui.Px(32));
-   }
   };
 
   // Details auf- und zuklappen: Karte, alles darunter und das Fenster wachsen um Feldhöhe + 8
@@ -290,8 +246,10 @@ public class AboutDialog:Form {
    }
    title.Text=st.Title;
    title.ForeColor=st.Kind==UpdateKind.Available?Ui.Accent:st.Kind==UpdateKind.Checking?Ui.Muted:Ui.TextColor;
-   detail.Text=st.Detail;
-   tip.SetToolTip(detail,st.Detail);
+   // automatische Prüfung aus: statt "Zuletzt geprüft …" der Hinweis, warum nichts gefunden wird (Datum im Tooltip)
+   bool autoOff=updates.Auto!=null&&!updates.Auto()&&(st.Kind==UpdateKind.Current||st.Kind==UpdateKind.Unknown&&String.IsNullOrEmpty(st.Detail));
+   detail.Text=autoOff?Texte.Get(TextId.AutoCheckOff):st.Detail;
+   tip.SetToolTip(detail,autoOff&&!String.IsNullOrEmpty(st.Detail)?st.Detail:detail.Text);
    tip.SetToolTip(title,st.Title);
    boxText.Text=st.More.Replace("\r\n","\n").Replace("\n","\r\n");
    more.Visible=st.Kind==UpdateKind.Failed&&st.More.Length>0;
@@ -336,52 +294,6 @@ public class AboutDialog:Form {
   ClientSize=new Size(ClientSize.Width,ClientSize.Height+delta);
   ResumeLayout();
   if(shown){MinimumSize=Size;MaximumSize=Size;}
- }
-
- // Sprache: Wert als Link (Akzentfarbe); Klick öffnet die Auswahl Automatisch / Deutsch / English (Deutsch vor
- // Englisch). Gespeichert wird sofort (INI "Sprache"); ändert sich die angezeigte Sprache, schließt sich das
- // Info-Fenster und das Hauptfenster öffnet sich in der neuen Sprache neu.
- void AddLanguageRow(TableLayoutPanel t,ToolTip tip) {
-  UiLanguage setting=UiLanguage.Auto;
-  if(!Demo.Active){UpdateSettings.Load();setting=UpdateSettings.Language;}
-  // Screenshots: fest "Automatisch (Deutsch)", unabhängig von der Sprache dieses Windows
-  var v=AddRow(t,tip,Texte.Get(TextId.RowLanguage),Demo.Active?Texte.Get(TextId.LanguageAuto,Texte.LanguageName(UiLanguage.DE)):Texte.LanguageChoice(setting));
-  tip.SetToolTip(v,Texte.Get(TextId.TipLanguage));
-  if(Demo.Active)return;
-  v.ForeColor=Ui.Accent;
-  v.Cursor=Cursors.Hand;
-  v.AutoSize=true;v.Dock=DockStyle.None;v.Anchor=AnchorStyles.Left;
-  v.Click+=(s,e)=>{
-   var menu=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=true};
-   UiLanguage now=UpdateSettings.Language;
-   foreach(var choice in new[]{UiLanguage.Auto,UiLanguage.DE,UiLanguage.EN}) {
-    var value=choice;
-    var item=new ToolStripMenuItem(Texte.LanguageChoice(value)){Checked=value==now};
-    // erst nach dem Schließen des Menüs umstellen (das Info-Fenster schließt sich dabei eventuell)
-    item.Click+=(a,b)=>{if(!IsDisposed)BeginInvoke(new Action(()=>ChangeLanguage(value)));};
-    menu.Items.Add(item);
-   }
-   menu.Closed+=(a,b)=>{if(!IsDisposed&&IsHandleCreated)BeginInvoke(new Action(menu.Dispose));};
-   menu.Show(v,new Point(0,v.Height));
-  };
- }
-
- void ChangeLanguage(UiLanguage value) {
-  UpdateSettings.Load();
-  if(UpdateSettings.Language==value)return;
-  UiLanguage before=Texte.Language;
-  UpdateSettings.Language=value;
-  UpdateSettings.Save();
-  Texte.Language=value;
-  if(Texte.Language==before) {
-   // gleiche Sprache (z. B. "Automatisch" statt "Deutsch" auf deutschem Windows): nur die Anzeige anpassen
-   foreach(Control c in card.Controls)
-    if(c is TableLayoutPanel)foreach(Control l in c.Controls)
-     if(l is Label&&l.Cursor==Cursors.Hand)l.Text=Texte.LanguageChoice(value);
-   return;
-  }
-  languageChanged=true;
-  Close();
  }
 
  Label AddRow(TableLayoutPanel t,ToolTip tip,string name,string value) {

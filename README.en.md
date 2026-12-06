@@ -35,6 +35,17 @@
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td><img src="Screenshots/einstellungen-hell.png" alt="Settings, light mode"></td>
+    <td><img src="Screenshots/einstellungen-dunkel.png" alt="Settings, dark mode"></td>
+  </tr>
+  <tr>
+    <td align="center">Settings</td>
+    <td align="center">Settings</td>
+  </tr>
+</table>
+
 The screenshots show the German interface.
 
 Author: Günther Schoder · [www.westmc002.de](https://www.westmc002.de)
@@ -43,7 +54,7 @@ Author: Günther Schoder · [www.westmc002.de](https://www.westmc002.de)
 
 Choose once on which monitor – or monitors – a Remote Desktop connection starts. RDP Pilot writes the setting directly into the connection file (`.rdp`), so the connection starts there every time, even when opened by double-click. RDP Pilot is not needed afterwards.
 
-The interface is available in **German and English** (follows the Windows display language, adjustable in the About window).
+The interface is available in **German and English** (follows the Windows display language, adjustable in the settings).
 
 ## Features
 
@@ -57,7 +68,8 @@ The interface is available in **German and English** (follows the Windows displa
 - **Command line** for shortcuts and scripts
 - **Windows 11 design:** light/dark mode and Windows accent color, help texts on mouse-over
 - **Connect only:** starts the connection on the monitors currently selected without changing the file
-- **German and English:** language follows Windows or is set in the About window (Automatic / Deutsch / English)
+- **German and English:** language follows Windows or is set in the settings (Automatic / Deutsch / English)
+- **Settings:** language, window (remember position, default size) and updates in a separate window; size and screen are remembered
 - **Update check:** at every start; optionally installs new versions automatically ("Update automatically", off by default); only releases signed by the publisher are installed
 
 ## Installation

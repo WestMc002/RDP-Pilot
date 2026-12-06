@@ -92,13 +92,22 @@ public class MainForm:Form {
  static Rectangle reopenBounds;
  static FormWindowState reopenState;
  static UpdateInfo reopenUpdate;
+ // Fenstergröße: 1 s nach dem Ziehen speichern; barGrow = um die Hinweisleiste gewachsene Höhe (wird beim Ausblenden
+ // wieder abgezogen und nie mitgespeichert)
+ readonly System.Windows.Forms.Timer sizeSave=new System.Windows.Forms.Timer{Interval=1000};
+ FormWindowState lastState=FormWindowState.Normal;
+ int barGrow;
+ Size defaultSize;
+ // Layout-Version der gespeicherten Fenstergröße (Globale Richtlinien › Fenstergröße und -position)
+ const int WindowLayoutVersion=1;
+ static int ScalePercent{get{return (int)Math.Round(Ui.S*100);}}
  ModernSelect select=new ModernSelect();
  MonitorMap map=new MonitorMap();
  ModernCheck resolution=new ModernCheck(Texte.Get(TextId.ResolutionCheck));
  ModernCheck backupCheck=new ModernCheck(Texte.Get(TextId.BackupCheck));
  InfoBar info=new InfoBar();
  Label connectionInfo=new Label(),selectionInfo=new Label();
- ModernButton connect,save,start,restore,openFolder,browse,identify;
+ ModernButton connect,save,start,restore,openFolder,settingsButton,browse,identify;
  FaintLink ids;
  // Ordner und Bildschirme werden überwacht; Änderungen kurz sammeln, dann neu einlesen
  FileSystemWatcher watcher;
@@ -118,7 +127,7 @@ public class MainForm:Form {
   folderAuto=!live||RdpFile.SafeToTouch(folder,out folderMissing);
   monitors=Monitors.Load();
 
-  Text=AppInfo.Product+" "+AppInfo.Version;
+  Text=AppInfo.Product+" "+AppInfo.DisplayVersion;
   try {Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);} catch {}
   AutoScaleMode=AutoScaleMode.None;Font=Ui.UiFont;BackColor=Ui.Bg;ForeColor=Ui.TextColor;
   StartPosition=FormStartPosition.CenterScreen;AllowDrop=true;KeyPreview=true;
@@ -132,12 +141,17 @@ public class MainForm:Form {
   identify=new ModernButton(Texte.Get(TextId.Identify),ButtonKind.Ghost,"\uE7F4");
   foreach(var b in new[]{browse,identify}){b.Height=Ui.Px(32);b.Margin=new Padding(0);}
   openFolder.Margin=new Padding(0);
+  settingsButton=new ModernButton(Texte.Get(TextId.Settings),ButtonKind.Secondary,""){Margin=new Padding(0)};
 
   // Kopfbereich
-  header=new HeaderPanel{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(12)),Title=AppInfo.Product,Subtitle=Texte.Get(TextId.AppDescription),Badge=Texte.Get(TextId.VersionX,AppInfo.Version)};
+  header=new HeaderPanel{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(12)),Title=AppInfo.Product,Subtitle=Texte.Get(TextId.AppDescription),Badge=Texte.Get(TextId.VersionX,AppInfo.DisplayVersion)};
   header.Logo=LoadBitmap("AppIcon.png");
-  header.Controls.Add(openFolder);
-  header.Resize+=(s,e)=>openFolder.Location=new Point(header.Width-openFolder.Width,(header.Height-openFolder.Height)/2);
+  header.Controls.Add(openFolder);header.Controls.Add(settingsButton);
+  // rechts "Ordner öffnen", links daneben "Einstellungen" (ab 1.68)
+  header.Resize+=(s,e)=>{
+   openFolder.Location=new Point(header.Width-openFolder.Width,(header.Height-openFolder.Height)/2);
+   settingsButton.Location=new Point(openFolder.Left-Ui.Px(8)-settingsButton.Width,openFolder.Top);
+  };
 
   // Karte Verbindung
   var connectionCard=new Card{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(14)),Padding=new Padding(Ui.Px(8))};
@@ -180,6 +194,7 @@ public class MainForm:Form {
   footer=new FooterPanel{Dock=DockStyle.Fill,Margin=new Padding(0)};
   footer.Text="© "+DateTime.Now.Year+" · "+AppInfo.FullName;
   header.BadgeClick+=(s,e)=>ShowAbout();
+  settingsButton.Click+=(s,e)=>ShowSettings();
 
   // Hinweisleiste bei neuer Version (nur sichtbar, wenn es eine gibt)
   updateBar=new UpdateBar{Dock=DockStyle.Fill,Margin=new Padding(0,0,0,Ui.Px(12)),Visible=false};
@@ -201,7 +216,15 @@ public class MainForm:Form {
   layout.Controls.Add(actions,0,4);layout.Controls.Add(info,0,5);layout.Controls.Add(footer,0,6);
   Controls.Add(layout);
 
-  Rectangle work=Screen.PrimaryScreen.WorkingArea;
+  // Bildschirm: der beim letzten Schließen benutzte, sonst der mit dem Mauszeiger (Globale Richtlinien ›
+  // Fenstergröße und -position); bei den Demo-Screenshots immer der Hauptbildschirm ohne gespeicherte Werte
+  if(live)UpdateSettings.Load();
+  bool keep=live&&UpdateSettings.WindowLayout>=WindowLayoutVersion&&UpdateSettings.WindowWidth>0&&UpdateSettings.WindowHeight>0;
+  Screen screen=live?Screen.FromPoint(Cursor.Position):Screen.PrimaryScreen;
+  if(live&&!String.IsNullOrEmpty(UpdateSettings.WindowScreen))
+   foreach(var sc in Screen.AllScreens)
+    if(String.Equals(sc.DeviceName,UpdateSettings.WindowScreen,StringComparison.OrdinalIgnoreCase)){screen=sc;break;}
+  Rectangle work=screen.WorkingArea;
   // Fensterhöhe an die Monitoranordnung anpassen, damit die Karte ohne Leerraum gefüllt ist
   int width=Math.Min(Ui.Px(900),work.Width-Ui.Px(40));
   int mapHeight=Ui.Px(220);
@@ -216,6 +239,35 @@ public class MainForm:Form {
   ClientSize=new Size(width,Math.Min(fixedHeight+mapHeight,work.Height-Ui.Px(40)));
   int chrome=Height-ClientSize.Height;
   MinimumSize=new Size(Math.Min(Ui.Px(820),work.Width),Math.Min(fixedHeight+Ui.Px(160)+chrome,work.Height));
+  defaultSize=Size;
+  // gespeicherte Größe (skalierungsunabhängig umgerechnet, auf Arbeitsbereich und Mindestgröße begrenzt), immer mittig;
+  // mit "Fensterposition merken" an der gespeicherten Stelle, sofern der Bildschirm noch da ist
+  StartPosition=FormStartPosition.Manual;
+  if(keep) {
+   double f=UpdateSettings.WindowScale>0?(double)ScalePercent/UpdateSettings.WindowScale:1;
+   int w=(int)Math.Round(UpdateSettings.WindowWidth*f),h=(int)Math.Round(UpdateSettings.WindowHeight*f);
+   Size=new Size(Math.Max(MinimumSize.Width,Math.Min(w,work.Width)),Math.Max(MinimumSize.Height,Math.Min(h,work.Height)));
+  }
+  Location=new Point(work.X+(work.Width-Width)/2,work.Y+(work.Height-Height)/2);
+  if(keep&&UpdateSettings.WindowRememberPosition&&String.Equals(screen.DeviceName,UpdateSettings.WindowScreen,StringComparison.OrdinalIgnoreCase)) {
+   double f=UpdateSettings.WindowScale>0?(double)ScalePercent/UpdateSettings.WindowScale:1;
+   int x=work.X+(int)Math.Round(UpdateSettings.WindowX*f),yy=work.Y+(int)Math.Round(UpdateSettings.WindowY*f);
+   x=Math.Max(work.Left,Math.Min(x,work.Right-Width));
+   yy=Math.Max(work.Top,Math.Min(yy,work.Bottom-Height));
+   Location=new Point(x,yy);
+  }
+  if(keep&&UpdateSettings.WindowMaximized)WindowState=FormWindowState.Maximized;
+  lastState=WindowState;
+  if(live) {
+   // auch beim Ziehen speichern (kurz danach), damit nach einem Absturz nicht die alte Größe zurückkommt
+   sizeSave.Tick+=(s,e)=>{sizeSave.Stop();SaveWindowSize();};
+   ResizeEnd+=(s,e)=>{sizeSave.Stop();sizeSave.Start();};
+   SizeChanged+=(s,e)=>{
+    if(!IsHandleCreated||WindowState==lastState)return;
+    lastState=WindowState; // Maximieren/Wiederherstellen
+    sizeSave.Stop();sizeSave.Start();
+   };
+  }
   // nach dem Wechsel der Sprache an derselben Stelle wie vorher
   if(reopened&&!reopenBounds.IsEmpty) {
    StartPosition=FormStartPosition.Manual;
@@ -247,6 +299,7 @@ public class MainForm:Form {
   tips=new ModernToolTip{AutoPopDelay=15000,InitialDelay=400,ReshowDelay=150,ShowAlways=true};
   tips.SetToolTip(ids,Texte.Get(TextId.TipIds));
   tips.SetToolTip(openFolder,Texte.Get(TextId.TipOpenFolder));
+  tips.SetToolTip(settingsButton,Texte.Get(TextId.TipSettings));
   tips.SetToolTip(identify,Texte.Get(TextId.TipIdentify));
   tips.SetToolTip(browse,Texte.Get(TextId.TipBrowse));
   tips.SetToolTip(select,Texte.Get(TextId.TipSelect));
@@ -416,6 +469,7 @@ public class MainForm:Form {
    if(watcher!=null){try {watcher.EnableRaisingEvents=false;watcher.Dispose();} catch {} watcher=null;}
    folderTimer.Dispose();
    autoUpdateRetry.Dispose();
+   sizeSave.Dispose();
    displayTimer.Dispose();
    IdentifyOverlay.CloseAll();
   }
@@ -503,11 +557,11 @@ public class MainForm:Form {
   UpdateSettings.Load();
   autoUpdateRetry.Tick+=(s,a)=>{autoUpdateRetry.Stop();TryAutoUpdate();};
   if(reopened) {
-   // nach dem Wechsel der Sprache: bekannte neue Version wieder anzeigen, Info-Fenster wieder öffnen, nur die
+   // nach dem Wechsel der Sprache: bekannte neue Version wieder anzeigen, Einstellungen wieder öffnen, nur die
    // normale automatische Prüfung (höchstens alle 20 Stunden)
    reopened=false;
    if(reopenUpdate!=null){update=reopenUpdate;reopenUpdate=null;ShowUpdateBar(true);}
-   BeginInvoke(new Action(ShowAbout));
+   if(reopenSettings){reopenSettings=false;BeginInvoke(new Action(ShowSettings));}
    var later=new System.Windows.Forms.Timer{Interval=15000};
    later.Tick+=async (s,a)=>{later.Stop();later.Dispose();await CheckForUpdates(false);};
    later.Start();
@@ -517,7 +571,7 @@ public class MainForm:Form {
    // Neustart durch das Update-Skript: Ergebnis melden
    // Meldungen ohne Technik und ohne Pfade; Einzelheiten nur ins Fehlerprotokoll
    string result=UpdateCheck.LastResult(UpdateAttempt);
-   if(result!=null&&result.StartsWith("OK "))Status(Texte.Get(TextId.UpdateInstalled,result.Substring(3).Trim()),InfoKind.Success);
+   if(result!=null&&result.StartsWith("OK "))Status(Texte.Get(TextId.UpdateInstalled,AppInfo.ShortVersion(result.Substring(3).Trim())),InfoKind.Success);
    else if(result!=null&&result.StartsWith("ZURUECK")) {
     Log.Write("Update",result);
     Status(Texte.Get(TextId.PreviousRestored),InfoKind.Success);
@@ -555,10 +609,6 @@ public class MainForm:Form {
   return new UpdateHooks{
    Status=CurrentUpdateStatus,
    Auto=()=>{UpdateSettings.Load();return UpdateSettings.Auto;},
-   SetAuto=on=>{UpdateSettings.Auto=on;UpdateSettings.Save();},
-   AutoInstall=()=>{UpdateSettings.Load();return UpdateSettings.AutoInstall;},
-   // nach dem Einschalten sofort versuchen, wenn schon eine neue Version bekannt ist
-   SetAutoInstall=on=>{UpdateSettings.AutoInstall=on;UpdateSettings.Save();if(on&&update!=null)BeginInvoke(new Action(TryAutoUpdate));},
    CheckNow=()=>CheckForUpdates(true),
    CanInstall=()=>update!=null&&!String.IsNullOrEmpty(update.ZipUrl)&&CanStartInstall(UpdateCheck.InstallBlocker()),
    Install=()=>BeginInvoke(new Action(()=>{var t=InstallUpdate();})), // erst nach dem Schließen des Info-Fensters
@@ -573,10 +623,10 @@ public class MainForm:Form {
   // Fehler zuerst: auch ein fehlgeschlagenes automatisches Update steht so mit "Details" im Info-Fenster
   if(updateFailure!=null)return updateFailure;
   // automatisches Aktualisieren gescheitert: Kurzmeldung mit "Details" statt der letzten Prüfung
-  if(update!=null&&installFailure!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,update.Version),Texte.Get(TextId.UpdateFailedShort),installFailure);
+  if(update!=null&&installFailure!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,AppInfo.ShortVersion(update.Version)),Texte.Get(TextId.UpdateFailedShort),installFailure);
   // neue Version, aber nicht (gültig) signiert: wird nicht installiert, Grund mit "Details"
-  if(update!=null&&update.Problem!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,update.Version),Texte.Local(update.Problem),update.ProblemDetail);
-  if(update!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,update.Version),last);
+  if(update!=null&&update.Problem!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,AppInfo.ShortVersion(update.Version)),Texte.Local(update.Problem),update.ProblemDetail);
+  if(update!=null)return new UpdateStatus(UpdateKind.Available,Texte.Get(TextId.VersionAvailable,AppInfo.ShortVersion(update.Version)),last);
   if(UpdateSettings.Last==DateTime.MinValue)return new UpdateStatus(UpdateKind.Unknown,Texte.Get(TextId.NotYetChecked),"");
   return new UpdateStatus(UpdateKind.Current,Texte.Get(TextId.Current),last);
  }
@@ -644,8 +694,8 @@ public class MainForm:Form {
   if(IsDisposed)return;
   show=show&&update!=null;
   if(show) {
-   updateBar.Text=Texte.Get(TextId.BarText,update.Version,AppInfo.Version);
-   updateBar.NewVersion=update.Version;
+   updateBar.Text=Texte.Get(TextId.BarText,AppInfo.ShortVersion(update.Version),AppInfo.DisplayVersion);
+   updateBar.NewVersion=AppInfo.ShortVersion(update.Version);
    string blocker=UpdateCheck.InstallBlocker();
    // nicht abgeschlossenes Update: Der Knopf bietet die Wiederherstellung an
    updateBar.Install.Enabled=CanStartInstall(blocker)&&!String.IsNullOrEmpty(update.ZipUrl);
@@ -664,12 +714,14 @@ public class MainForm:Form {
   int barHeight=Ui.Px(52)+Ui.Px(12);
   updateBar.Visible=show;
   layout.RowStyles[1].Height=show?barHeight:0;
-  // Fenster um die Leiste vergrößern bzw. wieder verkleinern, soweit der Bildschirm reicht
+  // Fenster um die Leiste vergrößern, soweit der Bildschirm reicht, und beim Ausblenden genau um den gewachsenen
+  // Betrag wieder verkleinern (sonst wächst das Fenster mit jedem Update); gespeichert wird ohne Leiste
   if(WindowState==FormWindowState.Normal) {
    var wa=Screen.FromControl(this).WorkingArea;
-   if(show){int grow=Math.Min(barHeight,wa.Bottom-Bottom);if(grow>0)Height+=grow;}
-   else Height=Math.Max(MinimumSize.Height,Height-barHeight);
+   if(show){int grow=Math.Max(0,Math.Min(barHeight,wa.Bottom-Bottom));if(grow>0)Height+=grow;barGrow=grow;}
+   else {if(barGrow>0)Height=Math.Max(MinimumSize.Height,Height-barGrow);barGrow=0;}
   }
+  else if(!show)barGrow=0;
  }
 
  // Installieren möglich: kein Hindernis, nur ein nicht abgeschlossenes Update (dann zuerst Wiederherstellung) oder nur
@@ -705,7 +757,7 @@ public class MainForm:Form {
   // mit Administratorrechten (und normale Rechte vorhanden): mit normalen Rechten neu starten und dort installieren
   if(!automatic&&!InstallNow&&UpdateCheck.InstallBlocker()==UpdateCheck.ElevatedText) {
    if(UpdateCheck.OnlyElevationBlocks(info)) {
-    if(MessageBox.Show(this,Texte.Get(TextId.AskRestartUnelevated,AppInfo.FullName,info.Version),
+    if(MessageBox.Show(this,Texte.Get(TextId.AskRestartUnelevated,AppInfo.FullName,AppInfo.ShortVersion(info.Version)),
      AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
     if(UpdateCheck.RestartUnelevated()){installing=true;Close();return;}
    }
@@ -714,15 +766,15 @@ public class MainForm:Form {
    return;
   }
   if(!automatic) {
-   if(MessageBox.Show(this,Texte.Get(TextId.AskUpdateNow,AppInfo.FullName,info.Version),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+   if(MessageBox.Show(this,Texte.Get(TextId.AskUpdateNow,AppInfo.FullName,AppInfo.ShortVersion(info.Version)),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   }
   installing=true;
   foreach(var b in new[]{updateBar.Install,updateBar.Page,updateBar.Later})b.Enabled=false;
   string barText=updateBar.Text;
   try {
    updateBar.NewVersion=null; // während des Downloads einzeilig
-   updateBar.Text=Texte.Get(TextId.LoadingVersion,info.Version);
-   await UpdateCheck.Install(info,percent=>BeginInvoke(new Action(()=>updateBar.Text=Texte.Get(TextId.LoadingVersionPercent,info.Version,percent))));
+   updateBar.Text=Texte.Get(TextId.LoadingVersion,AppInfo.ShortVersion(info.Version));
+   await UpdateCheck.Install(info,percent=>BeginInvoke(new Action(()=>updateBar.Text=Texte.Get(TextId.LoadingVersionPercent,AppInfo.ShortVersion(info.Version),percent))));
    Close(); // das Skript wartet auf das Programmende, ersetzt die EXE und startet neu
   } catch(Exception ex) {
    // automatisch: keine Meldung – die Hinweisleiste bleibt, die Kurzmeldung mit "Details" steht im Info-Fenster
@@ -741,7 +793,7 @@ public class MainForm:Form {
       MessageBoxButtons.OK,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button1);
    }
    updateBar.Text=barText;
-   updateBar.NewVersion=info.Version;
+   updateBar.NewVersion=AppInfo.ShortVersion(info.Version);
    updateBar.Page.Enabled=true;
    updateBar.Later.Enabled=true;
    updateBar.Install.Enabled=CanStartInstall(UpdateCheck.InstallBlocker());
@@ -749,16 +801,90 @@ public class MainForm:Form {
   }
  }
 
- // Info-Fenster; nach dem Wechsel der Sprache schließt sich das Hauptfenster und öffnet sich neu (Program)
+ // Info-Fenster (Klick auf die Versions-Plakette)
  void ShowAbout() {
   if(IsDisposed||installing)return;
-  if(!AboutDialog.ShowFor(this,folder)||!live||installing)return;
+  AboutDialog.ShowFor(this,folder);
+ }
+
+ // Einstellungen (ab 1.68): Sprache, Fenster, Updates. Nach dem Wechsel der Sprache schließt sich das Hauptfenster
+ // und öffnet sich neu (Program), mit wieder offenen Einstellungen
+ void ShowSettings() {
+  if(IsDisposed||installing)return;
+  bool autoInstallBefore=UpdateSettings.AutoInstall;
+  bool rememberBefore=UpdateSettings.WindowRememberPosition;
+  bool languageChanged=SettingsDialog.ShowFor(this,ResetWindowSize,()=>{
+   // "Fensterposition merken" eingeschaltet: aktuelle Stelle gleich sichern
+   if(UpdateSettings.WindowRememberPosition&&!rememberBefore)SaveWindowSize(true);
+   rememberBefore=UpdateSettings.WindowRememberPosition;
+   // "Automatisch aktualisieren" eingeschaltet: sofort versuchen, wenn schon eine neue Version bekannt ist
+   if(UpdateSettings.AutoInstall&&!autoInstallBefore&&update!=null)BeginInvoke(new Action(TryAutoUpdate));
+   autoInstallBefore=UpdateSettings.AutoInstall;
+  });
+  if(!languageChanged||!live||installing||IsDisposed)return;
+  reopenSettings=true;
   ReopenForLanguage=true;
   ReopenFile=CurrentPath();
   reopenBounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
+  // ohne die Hinweisleiste: das neue Fenster wächst beim Einblenden selbst wieder darum
+  if(barGrow>0&&WindowState==FormWindowState.Normal)reopenBounds.Height=Math.Max(MinimumSize.Height,reopenBounds.Height-barGrow);
   reopenState=WindowState==FormWindowState.Maximized?FormWindowState.Maximized:FormWindowState.Normal;
   reopenUpdate=update;
   BeginInvoke(new Action(Close));
+ }
+
+ static bool reopenSettings;
+
+ // "Standardgröße wiederherstellen": Standardgröße, mittig auf dem aktuellen Bildschirm
+ void ResetWindowSize() {
+  if(IsDisposed)return;
+  WindowState=FormWindowState.Normal;
+  var wa=Screen.FromControl(this).WorkingArea;
+  int extra=updateBar.Visible?Ui.Px(52)+Ui.Px(12):0;
+  Size=new Size(Math.Max(MinimumSize.Width,Math.Min(defaultSize.Width,wa.Width)),Math.Max(MinimumSize.Height,Math.Min(defaultSize.Height+extra,wa.Height)));
+  barGrow=updateBar.Visible?Math.Min(extra,Math.Max(0,Height-Math.Min(defaultSize.Height,wa.Height))):0;
+  Location=new Point(wa.X+(wa.Width-Width)/2,wa.Y+(wa.Height-Height)/2);
+  SaveWindowSize(true);
+ }
+
+ // Fenstergröße sichern: normale Größe ohne Hinweisleiste, maximiert, Bildschirm und Stelle (nur lokal, nicht bei
+ // den Demo-Screenshots); geschrieben wird nur bei einer Änderung
+ void SaveWindowSize(){SaveWindowSize(false);}
+ void SaveWindowSize(bool force) {
+  if(!live||!IsHandleCreated)return;
+  UpdateSettings.Load();
+  bool changed=force;
+  // minimiert: Bildschirm und "maximiert" nicht aus dem minimierten Zustand ablesen, die bisherigen Werte bleiben
+  if(WindowState!=FormWindowState.Minimized) {
+   bool maximized=WindowState==FormWindowState.Maximized;
+   var normal=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
+   var scr=maximized?Screen.FromControl(this):Screen.FromRectangle(normal);
+   int x=normal.X-scr.WorkingArea.X,y=normal.Y-scr.WorkingArea.Y;
+   if(maximized!=UpdateSettings.WindowMaximized||!String.Equals(scr.DeviceName,UpdateSettings.WindowScreen,StringComparison.Ordinal)||
+      x!=UpdateSettings.WindowX||y!=UpdateSettings.WindowY) {
+    UpdateSettings.WindowMaximized=maximized;
+    UpdateSettings.WindowScreen=scr.DeviceName;
+    UpdateSettings.WindowX=x;
+    UpdateSettings.WindowY=y;
+    changed=true;
+   }
+  }
+  if(ScalePercent!=UpdateSettings.WindowScale){UpdateSettings.WindowScale=ScalePercent;changed=true;}
+  var size=WindowState==FormWindowState.Normal?Size:RestoreBounds.Size;
+  if(barGrow>0)size=new Size(size.Width,Math.Max(MinimumSize.Height,size.Height-barGrow));
+  if(changed||size.Width!=UpdateSettings.WindowWidth||size.Height!=UpdateSettings.WindowHeight||UpdateSettings.WindowLayout!=WindowLayoutVersion) {
+   UpdateSettings.WindowLayout=WindowLayoutVersion;
+   UpdateSettings.WindowWidth=size.Width;
+   UpdateSettings.WindowHeight=size.Height;
+   UpdateSettings.Save();
+  }
+ }
+
+ // Beim Schließen (auch vor dem Update-Neustart und vor dem Neuöffnen in einer anderen Sprache) die Größe sichern
+ protected override void OnFormClosing(FormClosingEventArgs e) {
+  sizeSave.Stop();
+  SaveWindowSize();
+  base.OnFormClosing(e);
  }
 
  // Vor dem neuen Hauptfenster: Ergebnis eines Updates und "--aktualisieren" gelten nur für den ersten Start
