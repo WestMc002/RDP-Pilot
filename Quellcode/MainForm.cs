@@ -80,9 +80,9 @@ public class MainForm:Form {
  // "--aktualisieren": RDP Pilot lief mit Administratorrechten und hat sich für das Update mit normalen Rechten neu
  // gestartet – gleich prüfen und ohne weitere Rückfrage installieren (Fehler werden gemeldet, nie ein weiterer Neustart)
  public static bool InstallNow;
- // alte Instanz (Prozess-ID und Startzeit), die sich für "--aktualisieren" beendet hat
+ // alte Instanz (Prozess-ID), die sich für "--aktualisieren" beendet hat; ihre Startzeit liest AcceptRestart
  public static int OldPid;
- public static long OldStart;
+ public static string OldToken; // Kennung des Updateauftrags (ab 1.69)
  public static string UpdateAttempt; // Versuchskennung aus --nach-update (ab 1.56), sonst null
  // Wechsel der Sprache im Info-Fenster: Das Hauptfenster schließt sich und Program öffnet es neu in der neuen Sprache
  // (mit derselben Verbindung, an derselben Stelle, mit der schon gefundenen neuen Version und wieder offenem Info-Fenster)
@@ -584,11 +584,27 @@ public class MainForm:Form {
   // bei jedem Start still prüfen, etwa 15 s nach dem Start, ohne 20-Stunden-Sperre
   if(InstallNow) {
    BeginInvoke(new Action(async ()=>{
+    // ab 1.69: nur installieren, wenn die alte Instanz den Auftrag über ihren Kanal erteilt hat und diese Instanz ihn
+    // übernommen und bestätigt hat (UpdateCheck.AcceptRestart); sonst normal weiterlaufen, ohne zu installieren
+    // (z. B. von Hand mit "--aktualisieren" gestartet), der Grund steht im Fehlerprotokoll
+    int oldPid=OldPid;
+    string token=OldToken;
+    long oldStart=0;
+    string refused=await Task.Run(()=>UpdateCheck.AcceptRestart(oldPid,token,out oldStart));
+    if(refused!=null) {
+     Log.Write("Update","Start mit „--aktualisieren“ ohne Updateauftrag – nicht installiert ("+refused+").");
+     InstallNow=false;
+     StartUpdateTimer();
+     return;
+    }
     // erst installieren, wenn die alte Instanz mit Administratorrechten nachweislich beendet ist
-    bool ended=await Task.Run(()=>UpdateCheck.WaitForOldInstance(OldPid,OldStart,30000));
+    bool ended=await Task.Run(()=>UpdateCheck.WaitForOldInstance(oldPid,oldStart,10000));
     if(!ended) {
      Log.Write("Update","Neustart mit normalen Rechten: Ende der alten Instanz (Prozess "+OldPid+") nicht bestätigt, nicht installiert.");
      MessageBox.Show(this,Texte.Get(TextId.OldInstanceRunning,AppInfo.FullName),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+     // wie bei einem abgelehnten Auftrag normal weiterlaufen, mit der üblichen Prüfung nach dem Start
+     InstallNow=false;
+     StartUpdateTimer();
      return;
     }
     await CheckForUpdates(true);
@@ -596,6 +612,11 @@ public class MainForm:Form {
    }));
    return;
   }
+  StartUpdateTimer();
+ }
+
+ // bei jedem Start still prüfen, etwa 15 s nach dem Start, ohne 20-Stunden-Sperre
+ void StartUpdateTimer() {
   var timer=new System.Windows.Forms.Timer{Interval=15000};
   timer.Tick+=async (s,a)=>{
    timer.Stop();

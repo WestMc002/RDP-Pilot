@@ -77,63 +77,195 @@ static class UpdateSettings {
   } catch {}
  }
 
+ // Einlesen beim ersten Zugriff; der eingelesene Stand ist zugleich die Grundlage für den Abgleich beim Speichern
  public static void Load() {
   if(loaded)return;
   loaded=true;
   try {
    MoveOldSettings();
-   if(!File.Exists(FilePath))return;
-   foreach(string line in UpdateCheck.ReadLinesLimited(FilePath,1024*1024)) {
-    int i=line.IndexOf('=');
-    if(i<1)continue;
-    string key=line.Substring(0,i).Trim(),value=line.Substring(i+1).Trim();
-    if(key.Equals("UpdateAuto",StringComparison.OrdinalIgnoreCase))Auto=value!="0";
-    else if(key.Equals("Datei",StringComparison.OrdinalIgnoreCase)) {
-     if(value.Length>0&&!Files.Contains(value,StringComparer.OrdinalIgnoreCase))Files.Add(value);
-    }
-    else if(key.Equals("Zuletzt",StringComparison.OrdinalIgnoreCase))LastFile=value.Length>0?value:null;
-    else if(key.Equals("UpdateAutoInstall",StringComparison.OrdinalIgnoreCase))AutoInstall=value=="1";
-    else if(key.Equals("Sprache",StringComparison.OrdinalIgnoreCase))Language=Texte.ParseLanguage(value);
-    else if(key.Equals("FensterBreite",StringComparison.OrdinalIgnoreCase))WindowWidth=Int(value);
-    else if(key.Equals("FensterHoehe",StringComparison.OrdinalIgnoreCase))WindowHeight=Int(value);
-    else if(key.Equals("FensterSkalierung",StringComparison.OrdinalIgnoreCase))WindowScale=Int(value);
-    else if(key.Equals("FensterX",StringComparison.OrdinalIgnoreCase))WindowX=Int(value);
-    else if(key.Equals("FensterY",StringComparison.OrdinalIgnoreCase))WindowY=Int(value);
-    else if(key.Equals("FensterLayout",StringComparison.OrdinalIgnoreCase))WindowLayout=Int(value);
-    else if(key.Equals("FensterMaximiert",StringComparison.OrdinalIgnoreCase))WindowMaximized=value=="1";
-    else if(key.Equals("FensterPositionMerken",StringComparison.OrdinalIgnoreCase))WindowRememberPosition=value=="1";
-    else if(key.Equals("FensterBildschirm",StringComparison.OrdinalIgnoreCase))WindowScreen=value;
-    else if(key.Equals("UpdateLast",StringComparison.OrdinalIgnoreCase)) {
-     DateTime d;
-     if(DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out d))Last=d;
-    }
-   }
+   if(File.Exists(FilePath))Parse(UpdateCheck.ReadLinesLimited(FilePath,MaxBytes));
   } catch {}
+  baseline=Capture();
+  baselineFiles=new List<string>(Files);
  }
 
+ // Speichern (ab 1.69, Befund P3 vom 07.12.2026): Mehrere Instanzen (z. B. eine mit Administratorrechten und eine
+ // normale) teilen sich die Datei. Deshalb unter einer gemeinsamen Sperre den aktuellen Stand der Datei neu einlesen
+ // und nur die Gruppen übernehmen, die diese Instanz seit dem Einlesen bzw. letzten Speichern selbst geändert hat;
+ // alle anderen Werte kommen aus der Datei (auch in diese Instanz). Die neue Datei wird erst vollständig in eine
+ // Hilfsdatei im selben Ordner geschrieben und ersetzt die alte dann in einem Schritt (File.Replace bzw. File.Move).
+ // Bis 1.68 schrieb jede Instanz ihren ganzen Stand direkt mit File.WriteAllText.
  public static void Save() {
+  Mutex mutex=null;
+  bool owned=false;
   try {
    Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-   var sb=new StringBuilder();
-   sb.Append("UpdateAuto=").Append(Auto?"1":"0").Append("\r\n");
-   if(Last!=DateTime.MinValue)sb.Append("UpdateLast=").Append(Last.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)).Append("\r\n");
-   sb.Append("UpdateAutoInstall=").Append(AutoInstall?"1":"0").Append("\r\n");
-   sb.Append("Sprache=").Append(Texte.LanguageKey(Language)).Append("\r\n");
-   if(WindowLayout>0) {
-    sb.Append("FensterLayout=").Append(WindowLayout.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-    sb.Append("FensterBreite=").Append(WindowWidth.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-    sb.Append("FensterHoehe=").Append(WindowHeight.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-    sb.Append("FensterSkalierung=").Append(WindowScale.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-    sb.Append("FensterMaximiert=").Append(WindowMaximized?"1":"0").Append("\r\n");
-    sb.Append("FensterBildschirm=").Append(Clean(WindowScreen)).Append("\r\n");
-    sb.Append("FensterX=").Append(WindowX.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-    sb.Append("FensterY=").Append(WindowY.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   mutex=SettingsMutex();
+   try {owned=mutex.WaitOne(5000);}
+   catch(AbandonedMutexException) {owned=true;}
+   if(!owned) {
+    Log.Write("Einstellungen","Nicht gespeichert – die Einstellungsdatei war 5 Sekunden lang von einer anderen Instanz belegt.");
+    return;
    }
-   sb.Append("FensterPositionMerken=").Append(WindowRememberPosition?"1":"0").Append("\r\n");
-   foreach(string f in Files)sb.Append("Datei=").Append(f).Append("\r\n");
-   if(!String.IsNullOrEmpty(LastFile))sb.Append("Zuletzt=").Append(LastFile).Append("\r\n");
-   File.WriteAllText(FilePath,sb.ToString(),new UTF8Encoding(false));
-  } catch {}
+   var mine=Capture();
+   var mineFiles=new List<string>(Files);
+   var disk=mine;
+   var diskFiles=mineFiles;
+   bool readable=true;
+   try {
+    if(File.Exists(FilePath)) {
+     Reset();
+     Parse(UpdateCheck.ReadLinesLimited(FilePath,MaxBytes));
+     disk=Capture();
+     diskFiles=new List<string>(Files);
+    }
+   } catch(Exception ex) {
+    readable=false;
+    Log.Write("Einstellungen","Einstellungsdatei vor dem Speichern nicht lesbar, sie wird mit dem Stand dieser Instanz ersetzt: "+ex.Message);
+   }
+   var text=new StringBuilder();
+   foreach(string g in Groups) {
+    bool changed=!readable||baseline==null||mine[g]!=baseline[g];
+    // gemerkte Verbindungen: nur die eigenen Hinzufügungen und Entfernungen auf die aktuelle Liste anwenden, damit
+    // eine andere Instanz, die inzwischen eine andere Verbindung gemerkt hat, sie nicht wieder verliert
+    if(g=="Datei"&&changed&&readable&&baselineFiles!=null)
+     text.Append(FilesFragment(MergeFiles(baselineFiles,mineFiles,diskFiles)));
+    else text.Append(changed?mine[g]:disk[g]);
+   }
+   // gemeinsamen Stand übernehmen (auch die Werte anderer Instanzen)
+   Reset();
+   Parse(text.ToString().Split(new[]{"\r\n"},StringSplitOptions.RemoveEmptyEntries));
+   WriteAtomic(FilePath,text.ToString());
+   baseline=Capture();
+   baselineFiles=new List<string>(Files);
+  } catch(Exception ex) {
+   try {Log.Write("Einstellungen","Einstellungen nicht gespeichert: "+ex.Message);} catch {}
+  } finally {
+   if(mutex!=null) {
+    if(owned)try {mutex.ReleaseMutex();} catch {}
+    mutex.Dispose();
+   }
+  }
+ }
+
+ const int MaxBytes=1024*1024;
+ static Dictionary<string,string> baseline; // Stand beim Einlesen bzw. letzten Speichern (je Gruppe)
+ static List<string> baselineFiles;          // gemerkte Verbindungen zu diesem Stand
+
+ // Aktuelle Liste aus der Datei (disk) ohne die seit dem Ausgangsstand selbst entfernten und mit den selbst
+ // hinzugefügten Verbindungen (mine); Groß-/Kleinschreibung zählt nicht. Bei mehr als MaxFiles fallen die ältesten
+ // (vorne) weg, wie beim Merken im Hauptfenster.
+ static List<string> MergeFiles(List<string> baseFiles,List<string> mine,List<string> disk) {
+  var cmp=StringComparer.OrdinalIgnoreCase;
+  var result=disk.Where(x=>!(baseFiles.Contains(x,cmp)&&!mine.Contains(x,cmp))).ToList();
+  foreach(string f in mine)
+   if(!baseFiles.Contains(f,cmp)&&!result.Contains(f,cmp))result.Add(f);
+  while(result.Count>MaxFiles)result.RemoveAt(0);
+  return result;
+ }
+
+ static string FilesFragment(List<string> files) {
+  var f=new StringBuilder();
+  foreach(string file in files)f.Append("Datei=").Append(Clean(file)).Append("\r\n");
+  return f.ToString();
+ }
+ // Gruppen in der Reihenfolge der Datei; eine Gruppe wird als Ganzes übernommen, außer den gemerkten Verbindungen
+ // ("Datei", MergeFiles)
+ static readonly string[] Groups={"UpdateAuto","UpdateLast","UpdateAutoInstall","Sprache","Fenster","FensterPositionMerken","Datei","Zuletzt"};
+
+ // Aktueller Stand als INI-Text je Gruppe
+ static Dictionary<string,string> Capture() {
+  var d=new Dictionary<string,string>(StringComparer.Ordinal);
+  d["UpdateAuto"]="UpdateAuto="+(Auto?"1":"0")+"\r\n";
+  d["UpdateLast"]=Last!=DateTime.MinValue?"UpdateLast="+Last.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'",CultureInfo.InvariantCulture)+"\r\n":"";
+  d["UpdateAutoInstall"]="UpdateAutoInstall="+(AutoInstall?"1":"0")+"\r\n";
+  d["Sprache"]="Sprache="+Texte.LanguageKey(Language)+"\r\n";
+  var w=new StringBuilder();
+  if(WindowLayout>0) {
+   w.Append("FensterLayout=").Append(WindowLayout.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   w.Append("FensterBreite=").Append(WindowWidth.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   w.Append("FensterHoehe=").Append(WindowHeight.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   w.Append("FensterSkalierung=").Append(WindowScale.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   w.Append("FensterMaximiert=").Append(WindowMaximized?"1":"0").Append("\r\n");
+   w.Append("FensterBildschirm=").Append(Clean(WindowScreen)).Append("\r\n");
+   w.Append("FensterX=").Append(WindowX.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+   w.Append("FensterY=").Append(WindowY.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+  }
+  d["Fenster"]=w.ToString();
+  d["FensterPositionMerken"]="FensterPositionMerken="+(WindowRememberPosition?"1":"0")+"\r\n";
+  d["Datei"]=FilesFragment(Files);
+  d["Zuletzt"]=String.IsNullOrEmpty(LastFile)?"":"Zuletzt="+Clean(LastFile)+"\r\n";
+  return d;
+ }
+
+ // Standardwerte (vor dem Einlesen einer Datei)
+ static void Reset() {
+  Auto=true;AutoInstall=false;Last=DateTime.MinValue;Files.Clear();LastFile=null;Language=UiLanguage.Auto;
+  WindowWidth=WindowHeight=WindowScale=WindowX=WindowY=WindowLayout=0;
+  WindowMaximized=WindowRememberPosition=false;WindowScreen="";
+ }
+
+ static void Parse(IEnumerable<string> lines) {
+  foreach(string line in lines) {
+   int i=line.IndexOf('=');
+   if(i<1)continue;
+   string key=line.Substring(0,i).Trim(),value=line.Substring(i+1).Trim();
+   if(key.Equals("UpdateAuto",StringComparison.OrdinalIgnoreCase))Auto=value!="0";
+   else if(key.Equals("Datei",StringComparison.OrdinalIgnoreCase)) {
+    if(value.Length>0&&Files.Count<MaxFiles&&!Files.Contains(value,StringComparer.OrdinalIgnoreCase))Files.Add(value);
+   }
+   else if(key.Equals("Zuletzt",StringComparison.OrdinalIgnoreCase))LastFile=value.Length>0?value:null;
+   else if(key.Equals("UpdateAutoInstall",StringComparison.OrdinalIgnoreCase))AutoInstall=value=="1";
+   else if(key.Equals("Sprache",StringComparison.OrdinalIgnoreCase))Language=Texte.ParseLanguage(value);
+   else if(key.Equals("FensterBreite",StringComparison.OrdinalIgnoreCase))WindowWidth=Int(value);
+   else if(key.Equals("FensterHoehe",StringComparison.OrdinalIgnoreCase))WindowHeight=Int(value);
+   else if(key.Equals("FensterSkalierung",StringComparison.OrdinalIgnoreCase))WindowScale=Int(value);
+   else if(key.Equals("FensterX",StringComparison.OrdinalIgnoreCase))WindowX=Int(value);
+   else if(key.Equals("FensterY",StringComparison.OrdinalIgnoreCase))WindowY=Int(value);
+   else if(key.Equals("FensterLayout",StringComparison.OrdinalIgnoreCase))WindowLayout=Int(value);
+   else if(key.Equals("FensterMaximiert",StringComparison.OrdinalIgnoreCase))WindowMaximized=value=="1";
+   else if(key.Equals("FensterPositionMerken",StringComparison.OrdinalIgnoreCase))WindowRememberPosition=value=="1";
+   else if(key.Equals("FensterBildschirm",StringComparison.OrdinalIgnoreCase))WindowScreen=value;
+   else if(key.Equals("UpdateLast",StringComparison.OrdinalIgnoreCase)) {
+    DateTime d;
+    if(DateTime.TryParse(value,CultureInfo.InvariantCulture,DateTimeStyles.AdjustToUniversal|DateTimeStyles.AssumeUniversal,out d))Last=d;
+   }
+  }
+ }
+
+ // Gemeinsame Sperre aller Instanzen dieses Benutzers für die Einstellungsdatei. Mit Zugriff für das eigene Konto,
+ // damit auch eine normale Instanz die Sperre öffnen kann, die eine Instanz mit Administratorrechten angelegt hat.
+ static Mutex SettingsMutex() {
+  string name="Local\\RDP-Pilot-Einstellungen";
+  var user=System.Security.Principal.WindowsIdentity.GetCurrent().User;
+  var sec=new System.Security.AccessControl.MutexSecurity();
+  sec.AddAccessRule(new System.Security.AccessControl.MutexAccessRule(user,
+   System.Security.AccessControl.MutexRights.Synchronize|System.Security.AccessControl.MutexRights.Modify,
+   System.Security.AccessControl.AccessControlType.Allow));
+  bool created;
+  try {return new Mutex(false,name,out created,sec);}
+  catch(UnauthorizedAccessException) {
+   return Mutex.OpenExisting(name,System.Security.AccessControl.MutexRights.Synchronize|System.Security.AccessControl.MutexRights.Modify);
+  }
+ }
+
+ // Vollständig in eine Hilfsdatei im selben Ordner schreiben (CreateNew, WriteThrough, Flush auf den Datenträger,
+ // Größe prüfen), dann die Zieldatei in einem Schritt ersetzen; bei einem Fehler die Hilfsdatei löschen
+ static void WriteAtomic(string path,string text) {
+  byte[] data=new UTF8Encoding(false).GetBytes(text);
+  string tmp=Path.Combine(Path.GetDirectoryName(path),"."+Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".neu");
+  try {
+   using(var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)) {
+    fs.Write(data,0,data.Length);
+    fs.Flush(true);
+   }
+   if(new FileInfo(tmp).Length!=data.Length)throw new IOException("Hilfsdatei unvollständig geschrieben.");
+   if(File.Exists(path))File.Replace(tmp,path,null);
+   else File.Move(tmp,path);
+  } catch {
+   try {if(File.Exists(tmp))File.Delete(tmp);} catch {}
+   throw;
+  }
  }
 
  static int Int(string value) {
@@ -482,14 +614,21 @@ static class UpdateCheck {
   return InstallBlocker()==ElevatedText;
  }
 
- // RDP Pilot mit normalen Rechten neu starten ("--aktualisieren <ID> <Startzeit>"): Der Explorer der Windows-Oberfläche
- // startet das Programm wie bei einem Doppelklick (IShellDispatch2.ShellExecute über das Desktop-Fenster), also mit
- // dessen normalen Rechten. Kein Kopieren oder Verwenden fremder Token (bis 1.63 DuplicateTokenEx/CreateProcessWithTokenW;
- // dieses Muster lösten Virenscanner bei einem anderen Programm als Fehlalarm aus, Vorgabe vom 29.11.2026).
- // Gestartet wird nur, wenn die Oberfläche nachweislich mit normalen Rechten im eigenen Benutzerkonto läuft. Danach
- // wartet diese Instanz höchstens 10 s, bis die neue läuft; erst dann true, und der Aufrufer beendet sich. Die neue
- // Instanz installiert erst nach dem bestätigten Ende genau dieser Instanz (WaitForOldInstance) ohne weitere Rückfrage
- // und startet sich nie erneut um.
+ // RDP Pilot mit normalen Rechten neu starten ("--aktualisieren <Prozess-ID> <Kennung>"): Der Explorer der
+ // Windows-Oberfläche startet das Programm wie bei einem Doppelklick (IShellDispatch2.ShellExecute über das
+ // Desktop-Fenster), also mit dessen normalen Rechten. Kein Kopieren oder Verwenden fremder Token (bis 1.63
+ // DuplicateTokenEx/CreateProcessWithTokenW; dieses Muster lösten Virenscanner bei einem anderen Programm als Fehlalarm
+ // aus, Vorgabe vom 29.11.2026). Gestartet wird nur, wenn die Oberfläche nachweislich mit normalen Rechten im eigenen
+ // Benutzerkonto läuft.
+ // Updateauftrag ab 1.69 (Befund P3 vom 07.12.2026, Globale Richtlinien › Selbst-Update, Schritt 1; Referenz
+ // Fensterpositionen wiederherstellen 2.79): Diese Instanz legt vor dem Start einen Kanal (Named Pipe, nur eine
+ // Verbindung, nur das eigene Benutzerkonto) mit einer einmaligen Kennung an. Die neue Instanz verbindet sich, prüft,
+ // dass der Kanal von dieser Instanz (Prozess-ID und dieselbe EXE) stammt, übernimmt den Auftrag und bestätigt ihn
+ // (AcceptRestart). Diese Instanz prüft ihrerseits, dass die Gegenseite dieselbe EXE ist, und beendet sich nur nach
+ // der Bestätigung (zusammen mit dem Start höchstens 10 s). Bis 1.68 genügte irgendeine neu gestartete Instanz
+ // derselben EXE (NewInstanceRunning), und "--aktualisieren" installierte ohne Auftrag einer alten Instanz.
+ // Die neue Instanz installiert erst nach dem bestätigten Ende genau dieser Instanz (WaitForOldInstance) ohne weitere
+ // Rückfrage und startet sich nie erneut um.
  public static bool RestartUnelevated() {
   try {
    ShellRights rights=ShellRightsNow();
@@ -499,48 +638,171 @@ static class UpdateCheck {
      :"Kein Neustart mit normalen Rechten – die Windows-Oberfläche läuft nicht nachweislich mit normalen Rechten.");
     return false;
    }
-   long start=OwnStartFileTime();
-   if(start<=0) {
-    Log.Write("Update","Kein Neustart mit normalen Rechten – die Startzeit dieser Instanz ist nicht lesbar.");
-    return false;
-   }
    string exe=Application.ExecutablePath;
    int self=Process.GetCurrentProcess().Id;
-   // eigene Prozess-ID und Startzeit mitgeben: die neue Instanz installiert erst, wenn genau diese Instanz beendet ist
-   string args="--aktualisieren "+self.ToString(CultureInfo.InvariantCulture)+" "+start.ToString(CultureInfo.InvariantCulture);
-   DateTime requested=DateTime.Now.AddSeconds(-1);
-   ShellExecuteAsDesktop(exe,args,Path.GetDirectoryName(exe));
-   // Rückmeldung abwarten: läuft eine neue Instanz derselben EXE?
-   var timer=Stopwatch.StartNew();
-   while(timer.ElapsedMilliseconds<10000) {
-    if(NewInstanceRunning(exe,self,requested)) {
-     Log.Write("Update","Mit normalen Rechten neu gestartet, um das Update zu installieren.");
+   string token=Guid.NewGuid().ToString("N");
+   string args="--aktualisieren "+self.ToString(CultureInfo.InvariantCulture)+" "+token;
+   System.IO.Pipes.NamedPipeServerStream pipe;
+   try {pipe=CreateRestartPipe(token);}
+   catch(Exception ex) {
+    Log.Write("Update","Kein Neustart mit normalen Rechten – Kanal für den Updateauftrag nicht angelegt: "+ex.Message);
+    return false;
+   }
+   using(pipe) {
+    var timer=Stopwatch.StartNew();
+    ShellExecuteAsDesktop(exe,args,Path.GetDirectoryName(exe),10000);
+    // Auftrag übergeben und Bestätigung abwarten (zusammen mit dem Start höchstens 10 s, mindestens 5 s)
+    string problem=HandOverRestart(pipe,token,self,Math.Max(5000,10000-(int)timer.ElapsedMilliseconds));
+    if(problem==null) {
+     Log.Write("Update","Mit normalen Rechten neu gestartet, die neue Instanz hat den Updateauftrag übernommen.");
      return true;
     }
-    Thread.Sleep(200);
+    Log.Write("Update","Neustart mit normalen Rechten nicht bestätigt – "+problem+".");
+    return false;
    }
-   Log.Write("Update","Neustart mit normalen Rechten nicht bestätigt – keine neue Instanz innerhalb von 10 Sekunden.");
-   return false;
   } catch(Exception ex) {Log.Write("Update",ex);return false;}
  }
 
- // Läuft eine andere, nach requested gestartete Instanz derselben EXE?
- static bool NewInstanceRunning(string exe,int self,DateTime requested) {
-  foreach(Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe))) {
-   try {
-    if(p.Id==self||p.HasExited)continue;
-    if(p.StartTime<requested)continue;
-    if(String.Equals(p.MainModule.FileName,exe,StringComparison.OrdinalIgnoreCase))return true;
-   } catch {}
-   finally {p.Dispose();}
-  }
-  return false;
+ // Updateauftrag über eine Named Pipe (ab 1.69)
+ // Zeile 1 (alte → neue Instanz): "<RestartOrder> <Kennung> <Prozess-ID der alten Instanz>"
+ // Zeile 2 (neue → alte Instanz): "OK <Kennung>"
+ const string RestartOrder="RDP-PILOT-UPDATEAUFTRAG-1";
+ static string RestartPipeName(string token){return "RDP-Pilot-Updateauftrag-"+token;}
+
+ // Kanal der alten Instanz: nur eine Instanz (gibt es den Namen schon, schlägt das Anlegen fehl), Zugriff nur für das
+ // eigene Benutzerkonto. Ohne diese Freigabe dürfte die neue Instanz mit normalen Rechten den Kanal der erhöhten nicht
+ // öffnen.
+ static System.IO.Pipes.NamedPipeServerStream CreateRestartPipe(string token) {
+  var user=System.Security.Principal.WindowsIdentity.GetCurrent().User;
+  if(user==null)throw new InvalidOperationException("Benutzerkonto nicht lesbar.");
+  var sec=new System.IO.Pipes.PipeSecurity();
+  sec.AddAccessRule(new System.IO.Pipes.PipeAccessRule(user,
+   System.IO.Pipes.PipeAccessRights.ReadWrite|System.IO.Pipes.PipeAccessRights.Synchronize,
+   System.Security.AccessControl.AccessControlType.Allow));
+  return new System.IO.Pipes.NamedPipeServerStream(RestartPipeName(token),System.IO.Pipes.PipeDirection.InOut,1,
+   System.IO.Pipes.PipeTransmissionMode.Byte,System.IO.Pipes.PipeOptions.Asynchronous,256,256,sec);
  }
+
+ // Alte Instanz: auf die neue warten, prüfen, dass sie dieselbe EXE ist, Auftrag senden, Bestätigung lesen.
+ // null = übernommen, sonst der Grund (für das Fehlerprotokoll).
+ static string HandOverRestart(System.IO.Pipes.NamedPipeServerStream pipe,string token,int self,int timeout) {
+  var timer=Stopwatch.StartNew();
+  IAsyncResult wait=pipe.BeginWaitForConnection(null,null);
+  if(!wait.AsyncWaitHandle.WaitOne(timeout))
+   return "keine Verbindung der neuen Instanz innerhalb von "+(timeout/1000).ToString(CultureInfo.InvariantCulture)+" Sekunden";
+  pipe.EndWaitForConnection(wait);
+  uint client;
+  if(!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out client))
+   return "Prozess-ID der Gegenseite nicht lesbar (Fehler "+Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture)+")";
+  if(!IsThisExe((int)client))
+   return "Verbindung von einem anderen Programm (Prozess-ID "+client.ToString(CultureInfo.InvariantCulture)+")";
+  string order=RestartOrder+" "+token+" "+self.ToString(CultureInfo.InvariantCulture);
+  string answer=PipeExchange(pipe,order,true,Math.Max(1000,timeout-(int)timer.ElapsedMilliseconds),null);
+  if(answer==null)return "keine Bestätigung des Updateauftrags";
+  if(answer!="OK "+token)return "unerwartete Antwort der neuen Instanz";
+  return null;
+ }
+
+ // Neue Instanz nach "--aktualisieren <Prozess-ID> <Kennung>": den Auftrag über den Kanal der alten Instanz übernehmen
+ // und bestätigen. Nur wenn das gelingt, wird ohne Rückfrage installiert. Geprüft wird, dass der Kanal von genau der
+ // übergebenen Prozess-ID stammt, dass dieser Prozess dieselbe EXE ist und dass der Auftrag Kennung und Prozess-ID
+ // enthält. Solange die Verbindung besteht, läuft die alte Instanz noch; ihre Startzeit (startTime) bindet das spätere
+ // Warten auf ihr Ende (WaitForOldInstance) an genau diesen Prozess. null = übernommen, sonst der Grund.
+ public static string AcceptRestart(int oldPid,string token,out long startTime) {
+  startTime=0;
+  if(!IsAttemptId(token))return "ohne gültige Kennung";
+  if(oldPid<=0||oldPid==Process.GetCurrentProcess().Id)return "ohne gültige Prozess-ID der alten Instanz";
+  try {
+   using(var pipe=new System.IO.Pipes.NamedPipeClientStream(".",RestartPipeName(token),System.IO.Pipes.PipeDirection.InOut,System.IO.Pipes.PipeOptions.None)) {
+    try {pipe.Connect(5000);}
+    catch(TimeoutException) {return "kein Updateauftrag der alten Instanz vorhanden";}
+    uint server;
+    if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out server))
+     return "Herkunft des Updateauftrags nicht lesbar (Fehler "+Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture)+")";
+    if((int)server!=oldPid)
+     return "Updateauftrag nicht von der alten Instanz (Prozess-ID "+server.ToString(CultureInfo.InvariantCulture)+")";
+    if(!IsThisExe(oldPid))return "die alte Instanz ist nicht dieses Programm";
+    long start=StartFileTime(oldPid);
+    if(start<=0)return "Startzeit der alten Instanz nicht lesbar";
+    string expected=RestartOrder+" "+token+" "+oldPid.ToString(CultureInfo.InvariantCulture);
+    string reply=PipeExchange(pipe,"OK "+token,false,5000,expected);
+    if(reply!=expected)return "Updateauftrag nicht übernommen";
+    startTime=start;
+    return null;
+   }
+  } catch(Exception ex) {return "Updateauftrag nicht übernommen: "+ex.Message;}
+ }
+
+ // Eine Zeile austauschen, mit Zeitlimit (danach schließt der Aufrufer den Kanal, das bricht das Lesen ab).
+ // sendFirst = true: send schicken, dann eine Zeile lesen und liefern. sendFirst = false: eine Zeile lesen; nur wenn
+ // sie expected entspricht, send schicken und warten, bis die Gegenseite sie gelesen hat. Liefert die gelesene Zeile
+ // oder null.
+ static string PipeExchange(System.IO.Pipes.PipeStream pipe,string send,bool sendFirst,int timeout,string expected) {
+  Task<string> t=Task.Run(()=>{
+   try {
+    byte[] data=Encoding.ASCII.GetBytes(send+"\n");
+    if(sendFirst) {
+     pipe.Write(data,0,data.Length);
+     pipe.Flush();
+     return ReadPipeLine(pipe);
+    }
+    string line=ReadPipeLine(pipe);
+    if(line==null||line!=expected)return line;
+    pipe.Write(data,0,data.Length);
+    pipe.Flush();
+    pipe.WaitForPipeDrain();
+    return line;
+   } catch {return null;}
+  });
+  try {return t.Wait(timeout)?t.Result:null;}
+  catch {return null;}
+ }
+
+ // Eine Zeile (ASCII, ohne Zeilenende, höchstens 200 Zeichen) lesen; null bei Ende oder zu lang
+ static string ReadPipeLine(Stream s) {
+  var line=new StringBuilder();
+  while(line.Length<200) {
+   int b=s.ReadByte();
+   if(b<0)return null;
+   if(b=='\n')return line.ToString();
+   line.Append((char)b);
+  }
+  return null;
+ }
+
+ // Läuft im Prozess mit dieser ID dieselbe EXE (vollständiger Pfad, auch bei Prozessen mit Adminrechten lesbar)?
+ static bool IsThisExe(int pid) {
+  IntPtr h=OpenProcess(0x1000,false,(uint)pid); // PROCESS_QUERY_LIMITED_INFORMATION
+  if(h==IntPtr.Zero)return false;
+  try {
+   var path=new StringBuilder(1024);
+   int size=path.Capacity;
+   return QueryFullProcessImageName(h,0,path,ref size)&&
+    String.Equals(path.ToString(0,size),Application.ExecutablePath,StringComparison.OrdinalIgnoreCase);
+  } finally {CloseHandle(h);}
+ }
+
+ // Startzeit eines Prozesses als FILETIME (UTC), wie GetProcessTimes sie liefert; 0 = nicht lesbar
+ static long StartFileTime(int pid) {
+  IntPtr h=OpenProcess(0x1000,false,(uint)pid);
+  if(h==IntPtr.Zero)return 0;
+  try {
+   long c,e,k,u;
+   return GetProcessTimes(h,out c,out e,out k,out u)?c:0;
+  } finally {CloseHandle(h);}
+ }
+
+ [DllImport("kernel32.dll",SetLastError=true)]
+ static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,out uint clientProcessId);
+ [DllImport("kernel32.dll",SetLastError=true)]
+ static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,out uint serverProcessId);
+ [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
+ static extern bool QueryFullProcessImageName(IntPtr process,int flags,StringBuilder name,ref int size);
 
  // Programm über den Explorer der Windows-Oberfläche starten (läuft dann mit dessen Rechten, also normal):
  // ShellWindows → Desktop-Fenster → IShellBrowser → aktive Ansicht → Hintergrund-Objekt → Application (IShellDispatch2)
  // → ShellExecute. Auf einem eigenen STA-Thread, spätes Binden über IDispatch (ohne "dynamic", kein Zusatzverweis).
- static void ShellExecuteAsDesktop(string file,string args,string dir) {
+ static void ShellExecuteAsDesktop(string file,string args,string dir,int timeoutMs) {
   Exception error=null;
   var t=new Thread(()=>{
    try {ShellExecuteAsDesktopSta(file,args,dir);}
@@ -549,7 +811,7 @@ static class UpdateCheck {
   t.SetApartmentState(ApartmentState.STA);
   t.IsBackground=true;
   t.Start();
-  if(!t.Join(15000))throw new TimeoutException("Der Explorer hat den Start nicht rechtzeitig angenommen.");
+  if(!t.Join(timeoutMs))throw new TimeoutException("Der Explorer hat den Start nicht rechtzeitig angenommen.");
   if(error!=null)throw error;
  }
 
@@ -662,16 +924,6 @@ static class UpdateCheck {
    if(token!=IntPtr.Zero)CloseHandle(token);
    if(proc!=IntPtr.Zero)CloseHandle(proc);
   }
- }
-
- // Startzeit der eigenen Instanz als FILETIME (UTC), wie GetProcessTimes sie liefert; 0 = unbekannt
- static long OwnStartFileTime() {
-  try {
-   long c,e,k,u;
-   using(var p=Process.GetCurrentProcess())
-    if(GetProcessTimes(p.Handle,out c,out e,out k,out u))return c;
-  } catch {}
-  return 0;
  }
 
  // "--aktualisieren": auf das bestätigte Ende der alten Instanz (Prozess-ID plus Startzeit) warten, höchstens

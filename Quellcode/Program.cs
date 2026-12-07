@@ -53,16 +53,17 @@ static class Program {
    }
   }
   // "--aktualisieren": Neustart mit normalen Rechten aus einer Instanz mit Administratorrechten, um das Update zu
-  // installieren (ohne weitere Rückfrage, nie ein weiterer Neustart)
+  // installieren (ohne weitere Rückfrage, nie ein weiterer Neustart; ab 1.69 nur mit bestätigtem Updateauftrag)
   if(args.Length>0&&args[0].Equals("--aktualisieren",StringComparison.OrdinalIgnoreCase)) {
    MainForm.InstallNow=true;
    args=args.Skip(1).ToArray();
-   // Prozess-ID und Startzeit der alten Instanz (ohne sie wird nicht installiert)
-   int pid;long start;
-   if(args.Length>=2&&UpdateCheck.Rx(args[0],"^[0-9]{1,10}$").Success&&UpdateCheck.Rx(args[1],"^[0-9]{1,19}$").Success&&
-      Int32.TryParse(args[0],out pid)&&Int64.TryParse(args[1],out start)) {
+   // Prozess-ID der alten Instanz und Kennung des Updateauftrags (ab 1.69; ohne bestätigten Auftrag über den Kanal
+   // der alten Instanz wird nicht installiert, UpdateCheck.AcceptRestart)
+   int pid;
+   if(args.Length>=2&&UpdateCheck.Rx(args[0],"^[0-9]{1,10}$").Success&&UpdateCheck.Rx(args[1],"^[0-9a-f]{32}$").Success&&
+      Int32.TryParse(args[0],out pid)) {
     MainForm.OldPid=pid;
-    MainForm.OldStart=start;
+    MainForm.OldToken=args[1];
     args=args.Skip(2).ToArray();
    }
   }

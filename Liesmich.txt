@@ -136,6 +136,14 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.69  Update aus einer Instanz mit Administratorrechten: Die alte Instanz übergibt den
+      Auftrag an die mit normalen Rechten neu gestartete über einen geschützten Kanal
+      mit einmaliger Kennung und beendet sich erst nach deren Bestätigung; ohne
+      bestätigten Auftrag installiert "--aktualisieren" nichts. Einstellungen werden
+      unter einer gemeinsamen Sperre gespeichert, nur geänderte Werte übernommen und
+      die Datei in einem Schritt ersetzt (mehrere Instanzen überschreiben sich nicht
+      mehr gegenseitig; bei den gemerkten Verbindungen zählen einzelne Hinzufügungen
+      und Entfernungen).
 1.68  Neues Einstellungsfenster (Schaltfläche "Einstellungen" oben rechts) mit den
       Karten Allgemein (Sprache), Fenster und Updates; Sprache, "Automatisch prüfen"
       und "Automatisch aktualisieren" sind aus dem Info-Fenster dorthin umgezogen.
