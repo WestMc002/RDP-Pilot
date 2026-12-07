@@ -83,6 +83,8 @@ public class MainForm:Form {
  // alte Instanz (Prozess-ID), die sich für "--aktualisieren" beendet hat; ihre Startzeit liest AcceptRestart
  public static int OldPid;
  public static string OldToken; // Kennung des Updateauftrags (ab 1.69)
+ // Release aus dem Updateauftrag (ab 1.70): ohne Rückfrage wird nur genau diese Version mit dieser Prüfsumme installiert
+ public static string ApprovedVersion,ApprovedSha256;
  public static string UpdateAttempt; // Versuchskennung aus --nach-update (ab 1.56), sonst null
  // Wechsel der Sprache im Info-Fenster: Das Hauptfenster schließt sich und Program öffnet es neu in der neuen Sprache
  // (mit derselben Verbindung, an derselben Stelle, mit der schon gefundenen neuen Version und wieder offenem Info-Fenster)
@@ -590,7 +592,10 @@ public class MainForm:Form {
     int oldPid=OldPid;
     string token=OldToken;
     long oldStart=0;
-    string refused=await Task.Run(()=>UpdateCheck.AcceptRestart(oldPid,token,out oldStart));
+    string approvedVersion=null,approvedSha=null;
+    string refused=await Task.Run(()=>UpdateCheck.AcceptRestart(oldPid,token,out oldStart,out approvedVersion,out approvedSha));
+    ApprovedVersion=approvedVersion;
+    ApprovedSha256=approvedSha;
     if(refused!=null) {
      Log.Write("Update","Start mit „--aktualisieren“ ohne Updateauftrag – nicht installiert ("+refused+").");
      InstallNow=false;
@@ -608,7 +613,18 @@ public class MainForm:Form {
      return;
     }
     await CheckForUpdates(true);
-    if(update!=null)await InstallUpdate(true,true);
+    if(update==null) {InstallNow=false;return;}
+    // nur das Release, dem in der alten Instanz zugestimmt wurde (Version und signierte Prüfsumme aus dem Auftrag);
+    // ist inzwischen ein anderes veröffentlicht, erneut fragen (Rückfrage mit der neuen Version)
+    if(!String.Equals(update.Version,ApprovedVersion,StringComparison.Ordinal)||
+       !String.Equals(update.Sha256,ApprovedSha256,StringComparison.OrdinalIgnoreCase)) {
+     Log.Write("Update","Updateauftrag für Version "+ApprovedVersion+", gefunden wurde "+update.Version+
+      " (oder eine andere Prüfsumme) – nicht ohne neue Zustimmung installiert.");
+     InstallNow=false;
+     await InstallUpdate();
+     return;
+    }
+    await InstallUpdate(true,true);
    }));
    return;
   }
@@ -705,7 +721,7 @@ public class MainForm:Form {
   if(UpdateCheck.Busy)return;
   if(BusyForUpdate()){autoUpdateRetry.Stop();autoUpdateRetry.Start();return;}
   if(restart) {
-   if(UpdateCheck.RestartUnelevated()){installing=true;Close();}
+   if(UpdateCheck.RestartUnelevated(update)){installing=true;Close();}
    return;
   }
   var t=InstallUpdate(true);
@@ -780,7 +796,7 @@ public class MainForm:Form {
    if(UpdateCheck.OnlyElevationBlocks(info)) {
     if(MessageBox.Show(this,Texte.Get(TextId.AskRestartUnelevated,AppInfo.FullName,AppInfo.ShortVersion(info.Version)),
      AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
-    if(UpdateCheck.RestartUnelevated()){installing=true;Close();return;}
+    if(UpdateCheck.RestartUnelevated(info)){installing=true;Close();return;}
    }
    // Neustart nicht möglich: wie bisher auf den normalen Start verweisen
    MessageBox.Show(this,Texte.Get(TextId.ElevatedText),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);

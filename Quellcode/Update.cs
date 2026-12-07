@@ -629,7 +629,15 @@ static class UpdateCheck {
  // derselben EXE (NewInstanceRunning), und "--aktualisieren" installierte ohne Auftrag einer alten Instanz.
  // Die neue Instanz installiert erst nach dem bestätigten Ende genau dieser Instanz (WaitForOldInstance) ohne weitere
  // Rückfrage und startet sich nie erneut um.
- public static bool RestartUnelevated() {
+ // Ab 1.70 (globale Vorgabe vom 07.12.2026, Vorlage Dock Pilot 1.97): Der Auftrag nennt Version und SHA-256 aus dem
+ // signierten Manifest des Release, dem der Benutzer zugestimmt hat (bzw. das das automatische Update gewählt hat);
+ // die neue Instanz installiert ohne Rückfrage nur genau dieses Release (MainForm.ApprovedVersion/ApprovedSha256),
+ // bei einem anderen fragt sie erneut.
+ public static bool RestartUnelevated(UpdateInfo release) {
+  if(release==null||!IsOrderVersion(release.Version)||!IsOrderSha(release.Sha256)) {
+   Log.Write("Update","Kein Neustart mit normalen Rechten – Version oder Prüfsumme des Updates fehlen.");
+   return false;
+  }
   try {
    ShellRights rights=ShellRightsNow();
    if(rights!=ShellRights.Normal) {
@@ -652,7 +660,8 @@ static class UpdateCheck {
     var timer=Stopwatch.StartNew();
     ShellExecuteAsDesktop(exe,args,Path.GetDirectoryName(exe),10000);
     // Auftrag übergeben und Bestätigung abwarten (zusammen mit dem Start höchstens 10 s, mindestens 5 s)
-    string problem=HandOverRestart(pipe,token,self,Math.Max(5000,10000-(int)timer.ElapsedMilliseconds));
+    string problem=HandOverRestart(pipe,token,self,release.Version,release.Sha256.ToLowerInvariant(),
+     Math.Max(5000,10000-(int)timer.ElapsedMilliseconds));
     if(problem==null) {
      Log.Write("Update","Mit normalen Rechten neu gestartet, die neue Instanz hat den Updateauftrag übernommen.");
      return true;
@@ -663,10 +672,20 @@ static class UpdateCheck {
   } catch(Exception ex) {Log.Write("Update",ex);return false;}
  }
 
- // Updateauftrag über eine Named Pipe (ab 1.69)
- // Zeile 1 (alte → neue Instanz): "<RestartOrder> <Kennung> <Prozess-ID der alten Instanz>"
+ // Updateauftrag über eine Named Pipe (ab 1.69, Version und Prüfsumme ab 1.70)
+ // Zeile 1 (alte → neue Instanz): "<RestartOrder> <Kennung> <Prozess-ID der alten Instanz> <Version> <SHA-256>"
+ //   (Version und SHA-256 aus dem signierten Manifest des zugestimmten Release)
  // Zeile 2 (neue → alte Instanz): "OK <Kennung>"
- const string RestartOrder="RDP-PILOT-UPDATEAUFTRAG-1";
+ const string RestartOrder="RDP-PILOT-UPDATEAUFTRAG-2";
+
+ // Version im Auftrag: 2 bis 4 Zahlen mit Punkten, höchstens 32 Zeichen
+ static bool IsOrderVersion(string v) {
+  return v!=null&&v.Length<=32&&Rx(v,"^[0-9]{1,9}(\\.[0-9]{1,9}){1,3}$").Success;
+ }
+ // Prüfsumme im Auftrag: SHA-256 als 64 Hex-Zeichen (Groß- oder Kleinschreibung)
+ static bool IsOrderSha(string sha) {
+  return sha!=null&&sha.Length==64&&Rx(sha,"^[0-9a-fA-F]{64}$").Success;
+ }
  static string RestartPipeName(string token){return "RDP-Pilot-Updateauftrag-"+token;}
 
  // Kanal der alten Instanz: nur eine Instanz (gibt es den Namen schon, schlägt das Anlegen fehl), Zugriff nur für das
@@ -685,7 +704,7 @@ static class UpdateCheck {
 
  // Alte Instanz: auf die neue warten, prüfen, dass sie dieselbe EXE ist, Auftrag senden, Bestätigung lesen.
  // null = übernommen, sonst der Grund (für das Fehlerprotokoll).
- static string HandOverRestart(System.IO.Pipes.NamedPipeServerStream pipe,string token,int self,int timeout) {
+ static string HandOverRestart(System.IO.Pipes.NamedPipeServerStream pipe,string token,int self,string version,string sha256,int timeout) {
   var timer=Stopwatch.StartNew();
   IAsyncResult wait=pipe.BeginWaitForConnection(null,null);
   if(!wait.AsyncWaitHandle.WaitOne(timeout))
@@ -696,7 +715,7 @@ static class UpdateCheck {
    return "Prozess-ID der Gegenseite nicht lesbar (Fehler "+Marshal.GetLastWin32Error().ToString(CultureInfo.InvariantCulture)+")";
   if(!IsThisExe((int)client))
    return "Verbindung von einem anderen Programm (Prozess-ID "+client.ToString(CultureInfo.InvariantCulture)+")";
-  string order=RestartOrder+" "+token+" "+self.ToString(CultureInfo.InvariantCulture);
+  string order=RestartOrder+" "+token+" "+self.ToString(CultureInfo.InvariantCulture)+" "+version+" "+sha256;
   string answer=PipeExchange(pipe,order,true,Math.Max(1000,timeout-(int)timer.ElapsedMilliseconds),null);
   if(answer==null)return "keine Bestätigung des Updateauftrags";
   if(answer!="OK "+token)return "unerwartete Antwort der neuen Instanz";
@@ -706,10 +725,14 @@ static class UpdateCheck {
  // Neue Instanz nach "--aktualisieren <Prozess-ID> <Kennung>": den Auftrag über den Kanal der alten Instanz übernehmen
  // und bestätigen. Nur wenn das gelingt, wird ohne Rückfrage installiert. Geprüft wird, dass der Kanal von genau der
  // übergebenen Prozess-ID stammt, dass dieser Prozess dieselbe EXE ist und dass der Auftrag Kennung und Prozess-ID
- // enthält. Solange die Verbindung besteht, läuft die alte Instanz noch; ihre Startzeit (startTime) bindet das spätere
- // Warten auf ihr Ende (WaitForOldInstance) an genau diesen Prozess. null = übernommen, sonst der Grund.
- public static string AcceptRestart(int oldPid,string token,out long startTime) {
+ // enthält. version/sha256: das zugestimmte Release; installiert wird später nur, wenn das dann gefundene Release
+ // genau diese Version und Prüfsumme hat. Solange die Verbindung besteht, läuft die alte Instanz noch; ihre Startzeit
+ // (startTime) bindet das spätere Warten auf ihr Ende (WaitForOldInstance) an genau diesen Prozess.
+ // null = übernommen, sonst der Grund.
+ public static string AcceptRestart(int oldPid,string token,out long startTime,out string version,out string sha256) {
   startTime=0;
+  version=null;
+  sha256=null;
   if(!IsAttemptId(token))return "ohne gültige Kennung";
   if(oldPid<=0||oldPid==Process.GetCurrentProcess().Id)return "ohne gültige Prozess-ID der alten Instanz";
   try {
@@ -724,10 +747,18 @@ static class UpdateCheck {
     if(!IsThisExe(oldPid))return "die alte Instanz ist nicht dieses Programm";
     long start=StartFileTime(oldPid);
     if(start<=0)return "Startzeit der alten Instanz nicht lesbar";
-    string expected=RestartOrder+" "+token+" "+oldPid.ToString(CultureInfo.InvariantCulture);
-    string reply=PipeExchange(pipe,"OK "+token,false,5000,expected);
-    if(reply!=expected)return "Updateauftrag nicht übernommen";
+    string head=RestartOrder+" "+token+" "+oldPid.ToString(CultureInfo.InvariantCulture)+" ";
+    Predicate<string> valid=line=>{
+     if(line==null||!line.StartsWith(head,StringComparison.Ordinal))return false;
+     string[] rest=line.Substring(head.Length).Split(' ');
+     return rest.Length==2&&IsOrderVersion(rest[0])&&IsOrderSha(rest[1]);
+    };
+    string reply=PipeExchange(pipe,"OK "+token,false,5000,valid);
+    if(!valid(reply))return "Updateauftrag nicht übernommen";
+    string[] parts=reply.Substring(head.Length).Split(' ');
     startTime=start;
+    version=parts[0];
+    sha256=parts[1].ToLowerInvariant();
     return null;
    }
   } catch(Exception ex) {return "Updateauftrag nicht übernommen: "+ex.Message;}
@@ -735,9 +766,9 @@ static class UpdateCheck {
 
  // Eine Zeile austauschen, mit Zeitlimit (danach schließt der Aufrufer den Kanal, das bricht das Lesen ab).
  // sendFirst = true: send schicken, dann eine Zeile lesen und liefern. sendFirst = false: eine Zeile lesen; nur wenn
- // sie expected entspricht, send schicken und warten, bis die Gegenseite sie gelesen hat. Liefert die gelesene Zeile
+ // accept sie annimmt, send schicken und warten, bis die Gegenseite sie gelesen hat. Liefert die gelesene Zeile
  // oder null.
- static string PipeExchange(System.IO.Pipes.PipeStream pipe,string send,bool sendFirst,int timeout,string expected) {
+ static string PipeExchange(System.IO.Pipes.PipeStream pipe,string send,bool sendFirst,int timeout,Predicate<string> accept) {
   Task<string> t=Task.Run(()=>{
    try {
     byte[] data=Encoding.ASCII.GetBytes(send+"\n");
@@ -747,7 +778,7 @@ static class UpdateCheck {
      return ReadPipeLine(pipe);
     }
     string line=ReadPipeLine(pipe);
-    if(line==null||line!=expected)return line;
+    if(line==null||accept==null||!accept(line))return line;
     pipe.Write(data,0,data.Length);
     pipe.Flush();
     pipe.WaitForPipeDrain();
@@ -2565,8 +2596,13 @@ function Test-Installer {
   }
   $p = Get-Process -Id $Installer -ErrorAction SilentlyContinue
   if (-not $p) { $script:endConfirmed = $true; return $false }
-  if ($instTicks -ne $null) { $now = Get-InstallerTicks; if ($now -ne $null -and $now -ne $instTicks) { $script:endConfirmed = $true; return $false }; return $true }
-  # Identitaet ungeklaert (kein Handle, keine Startzeit): Ein Prozess mit dieser ID beweist nichts. Dann zaehlt nur
+  # Startzeit vergleichbar: gleiche Startzeit = noch das Update, andere = beendet. Laesst sich die aktuelle Startzeit
+  # nicht lesen (ab 1.70, Befund P3 vom 07.12.2026), ist die Identitaet ebenso ungeklaert wie ohne gemerkte Startzeit.
+  if ($instTicks -ne $null) {
+    $now = Get-InstallerTicks
+    if ($now -ne $null) { if ($now -ne $instTicks) { $script:endConfirmed = $true; return $false }; return $true }
+  }
+  # Identitaet ungeklaert (kein Handle, Startzeit nicht vergleichbar): Ein Prozess mit dieser ID beweist nichts. Dann zaehlt nur
   # noch die Ergebnisdatei dieses Versuchs (oben); kommt sie nicht innerhalb einer kurzen Frist, endet das Warten,
   # und ohne Ergebnis wird ein unklarer Zustand gemeldet (kein Neustart). Nur wenn gar kein Prozess mit dieser ID
   # mehr laeuft, ist das Update sicher beendet (siehe oben).

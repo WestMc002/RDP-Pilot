@@ -136,6 +136,11 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.70  Update aus einer Instanz mit Administratorrechten: Der Auftrag an die neu
+      gestartete Instanz nennt Version und Prüfsumme des zugestimmten Release; ohne
+      Rückfrage wird nur genau dieses installiert, bei einem anderen fragt RDP Pilot
+      erneut. Der Neustart nach einem Update wartet nur kurz, wenn sich das Update
+      nicht mehr eindeutig verfolgen lässt, und meldet dann einen unklaren Stand.
 1.69  Update aus einer Instanz mit Administratorrechten: Die alte Instanz übergibt den
       Auftrag an die mit normalen Rechten neu gestartete über einen geschützten Kanal
       mit einmaliger Kennung und beendet sich erst nach deren Bestätigung; ohne
