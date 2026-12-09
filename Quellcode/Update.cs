@@ -305,7 +305,18 @@ static class UpdateCheck {
  static string ReleaseFileFor(string attemptId){return Path.Combine(Folder,TargetId+"-"+attemptId+".freigabe");}
  static string AckFileFor(string attemptId){return Path.Combine(Folder,TargetId+"-"+attemptId+".empfangen");}
  // Startzeit dieser Instanz (UTC-Ticks): Skripte erkennen die alte Instanz an Prozess-ID und Startzeit
- static long ProcessStartTicks {get {try {return Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks;} catch {return 0;}}}
+ // Startzeit der eigenen Instanz in UTC-Ticks, ab 1.71 über GetProcessTimes wie in den Skripten (Get-PidStartTicks),
+ // damit beide Seiten denselben Wert bilden (globale Vorgabe vom 08.12.2026); 0 = nicht lesbar
+ static long ProcessStartTicks {
+  get {
+   try {
+    long c,e,k,u;
+    using(var self=Process.GetCurrentProcess())
+     if(GetProcessTimes(self.Handle,out c,out e,out k,out u)&&c>0)return DateTime.FromFileTimeUtc(c).Ticks;
+   } catch {}
+   return 0;
+  }
+ }
  // Regex-Prüfungen fremder Daten (Journal, Manifest, Befehlszeile) mit Zeitlimit: Eine Zeitüberschreitung gilt als
  // "nicht eindeutig prüfbar" und führt zur Ablehnung (kein Treffer). Muster ohne überlappende Alternativen.
  internal static readonly TimeSpan RxTimeout=TimeSpan.FromMilliseconds(250);
@@ -1677,10 +1688,27 @@ static class UpdateCheck {
  //   ($ProcessId, $Installer, $Attempt, $Exe, $Log, $Work, $Tray); startet nur bei OK/FEHLER/ZURUECK ohne Merker.
  const string InstallLoader=@"
 # alte Instanz an Prozess-ID und Startzeit erkennen (eine wiederverwendete Prozess-ID gilt nicht als alte Instanz)
+# Startzeit eines fremden Prozesses (UTC-Ticks) ueber OpenProcess 0x1000 und GetProcessTimes statt Process.StartTime
+# (ab 1.71, globale Vorgabe vom 08.12.2026); $null = nicht lesbar
+function Get-PidStartTicks([int]$id) {
+  try {
+    if (-not $script:pidTimes) {
+      $s = '[DllImport(""kernel32.dll"")] public static extern IntPtr OpenProcess(int a, bool i, int p); [DllImport(""kernel32.dll"")] public static extern bool CloseHandle(IntPtr h); [DllImport(""kernel32.dll"")] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);'
+      $script:pidTimes = Add-Type -MemberDefinition $s -Name 'Startzeit' -Namespace 'RdpPilotAlt' -PassThru
+    }
+    $h = $script:pidTimes::OpenProcess(0x1000, $false, $id)
+    if ($h -eq [IntPtr]::Zero) { return $null }
+    try {
+      $c = 0L; $e = 0L; $k = 0L; $u = 0L
+      if ($script:pidTimes::GetProcessTimes($h, [ref]$c, [ref]$e, [ref]$k, [ref]$u) -and $c -gt 0) { return [DateTime]::FromFileTimeUtc($c).Ticks }
+      return $null
+    } finally { [void]$script:pidTimes::CloseHandle($h) }
+  } catch { return $null }
+}
 function Test-OldInstance {
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if (-not $p) { return $false }
-  if ($ProcessStart -gt 0) { try { return ($p.StartTime.ToUniversalTime().Ticks -eq $ProcessStart) } catch { return $true } }
+  if ($ProcessStart -gt 0) { $t = Get-PidStartTicks $ProcessId; if ($t -eq $null) { return $true }; return ($t -eq $ProcessStart) }
   return $true
 }
 # Steuerdatei aus dem Temp-Ordner (Startdatei, Bestaetigung, Freigabe): einmal oeffnen und aus demselben Stream
@@ -2163,10 +2191,27 @@ if (-not $Elevated -and -not $noRestart) {
 
  const string RepairLoader=@"
 # alte Instanz an Prozess-ID und Startzeit erkennen (eine wiederverwendete Prozess-ID gilt nicht als alte Instanz)
+# Startzeit eines fremden Prozesses (UTC-Ticks) ueber OpenProcess 0x1000 und GetProcessTimes statt Process.StartTime
+# (ab 1.71, globale Vorgabe vom 08.12.2026); $null = nicht lesbar
+function Get-PidStartTicks([int]$id) {
+  try {
+    if (-not $script:pidTimes) {
+      $s = '[DllImport(""kernel32.dll"")] public static extern IntPtr OpenProcess(int a, bool i, int p); [DllImport(""kernel32.dll"")] public static extern bool CloseHandle(IntPtr h); [DllImport(""kernel32.dll"")] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);'
+      $script:pidTimes = Add-Type -MemberDefinition $s -Name 'Startzeit' -Namespace 'RdpPilotAlt' -PassThru
+    }
+    $h = $script:pidTimes::OpenProcess(0x1000, $false, $id)
+    if ($h -eq [IntPtr]::Zero) { return $null }
+    try {
+      $c = 0L; $e = 0L; $k = 0L; $u = 0L
+      if ($script:pidTimes::GetProcessTimes($h, [ref]$c, [ref]$e, [ref]$k, [ref]$u) -and $c -gt 0) { return [DateTime]::FromFileTimeUtc($c).Ticks }
+      return $null
+    } finally { [void]$script:pidTimes::CloseHandle($h) }
+  } catch { return $null }
+}
 function Test-OldInstance {
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if (-not $p) { return $false }
-  if ($ProcessStart -gt 0) { try { return ($p.StartTime.ToUniversalTime().Ticks -eq $ProcessStart) } catch { return $true } }
+  if ($ProcessStart -gt 0) { $t = Get-PidStartTicks $ProcessId; if ($t -eq $null) { return $true }; return ($t -eq $ProcessStart) }
   return $true
 }
 # Steuerdatei aus dem Temp-Ordner (Startdatei, Bestaetigung, Freigabe): einmal oeffnen und aus demselben Stream
@@ -2489,10 +2534,27 @@ if ($Elevated) {
 
  const string RestartScript=@"
 # alte Instanz an Prozess-ID und Startzeit erkennen (eine wiederverwendete Prozess-ID gilt nicht als alte Instanz)
+# Startzeit eines fremden Prozesses (UTC-Ticks) ueber OpenProcess 0x1000 und GetProcessTimes statt Process.StartTime
+# (ab 1.71, globale Vorgabe vom 08.12.2026); $null = nicht lesbar
+function Get-PidStartTicks([int]$id) {
+  try {
+    if (-not $script:pidTimes) {
+      $s = '[DllImport(""kernel32.dll"")] public static extern IntPtr OpenProcess(int a, bool i, int p); [DllImport(""kernel32.dll"")] public static extern bool CloseHandle(IntPtr h); [DllImport(""kernel32.dll"")] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);'
+      $script:pidTimes = Add-Type -MemberDefinition $s -Name 'Startzeit' -Namespace 'RdpPilotAlt' -PassThru
+    }
+    $h = $script:pidTimes::OpenProcess(0x1000, $false, $id)
+    if ($h -eq [IntPtr]::Zero) { return $null }
+    try {
+      $c = 0L; $e = 0L; $k = 0L; $u = 0L
+      if ($script:pidTimes::GetProcessTimes($h, [ref]$c, [ref]$e, [ref]$k, [ref]$u) -and $c -gt 0) { return [DateTime]::FromFileTimeUtc($c).Ticks }
+      return $null
+    } finally { [void]$script:pidTimes::CloseHandle($h) }
+  } catch { return $null }
+}
 function Test-OldInstance {
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if (-not $p) { return $false }
-  if ($ProcessStart -gt 0) { try { return ($p.StartTime.ToUniversalTime().Ticks -eq $ProcessStart) } catch { return $true } }
+  if ($ProcessStart -gt 0) { $t = Get-PidStartTicks $ProcessId; if ($t -eq $null) { return $true }; return ($t -eq $ProcessStart) }
   return $true
 }
 # Steuerdatei aus dem Temp-Ordner (Startdatei, Bestaetigung, Freigabe): einmal oeffnen und aus demselben Stream

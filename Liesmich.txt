@@ -136,6 +136,10 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.71  Update: Die Startzeit der bisherigen Instanz wird im Programm und in den
+      Update-Skripten auf dieselbe Weise direkt bei Windows abgefragt
+      (GetProcessTimes), damit eine wiederverwendete Prozess-ID nie als die alte
+      Instanz gilt.
 1.70  Update aus einer Instanz mit Administratorrechten: Der Auftrag an die neu
       gestartete Instanz nennt Version und Prüfsumme des zugestimmten Release; ohne
       Rückfrage wird nur genau dieses installiert, bei einem anderen fragt RDP Pilot
