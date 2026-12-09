@@ -136,6 +136,8 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.72  Aufklappliste der Verbindungen: oben und unten etwas weniger Leerraum (wie die
+      Menüs der anderen eigenen Programme).
 1.71  Update: Die Startzeit der bisherigen Instanz wird im Programm und in den
       Update-Skripten auf dieselbe Weise direkt bei Windows abgefragt
       (GetProcessTimes), damit eine wiederverwendete Prozess-ID nie als die alte

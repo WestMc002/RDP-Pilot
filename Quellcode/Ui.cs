@@ -623,11 +623,14 @@ public class ModernSelect:Control {
   public override Size GetPreferredSize(Size constrainingSize){return new Size(itemWidth,Ui.Px(40));}
  }
 
- // Unsichtbare Leerzeile (6 × Skalierung) über dem ersten und unter dem letzten Menüeintrag; nicht anwählbar
+ // Unsichtbare Leerzeile über dem ersten und unter dem letzten Menüeintrag; nicht anwählbar.
+ // Ab 1.72 3 × Skalierung (globale Vorgabe vom 10.12.2026 für Menüs ohne Kopf, Vorlage Dock Pilot 1.99; bis 1.71: 6).
+ // Oben ebenfalls 3, weil Windows hier auch Padding.Top nicht anwendet; so bleibt die Luft oben und unten gleich.
  class MenuSpacer:ToolStripLabel {
+  const int SpacerHeight=3;
   readonly int itemWidth;
-  public MenuSpacer(int width):base(""){itemWidth=width;Enabled=false;AutoSize=false;Size=new Size(width,Ui.Px(6));Margin=Padding.Empty;Padding=Padding.Empty;}
-  public override Size GetPreferredSize(Size constrainingSize){return new Size(itemWidth,Ui.Px(6));}
+  public MenuSpacer(int width):base(""){itemWidth=width;Enabled=false;AutoSize=false;Size=new Size(width,Ui.Px(SpacerHeight));Margin=Padding.Empty;Padding=Padding.Empty;}
+  public override Size GetPreferredSize(Size constrainingSize){return new Size(itemWidth,Ui.Px(SpacerHeight));}
  }
  class SelectRenderer:ToolStripRenderer {
   protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) {
