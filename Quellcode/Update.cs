@@ -111,24 +111,38 @@ static class UpdateSettings {
    var mineFiles=new List<string>(Files);
    var disk=mine;
    var diskFiles=mineFiles;
-   bool readable=true;
-   try {
-    if(File.Exists(FilePath)) {
-     Reset();
-     Parse(UpdateCheck.ReadLinesLimited(FilePath,MaxBytes));
-     disk=Capture();
-     diskFiles=new List<string>(Files);
+   // Vorhandene Datei unter der Sperre neu einlesen. Ab 1.74 (Befund P3 vom 11.12.2026): Scheitert das Lesen auch
+   // nach drei Versuchen, wird nicht gespeichert und die Datei bleibt unverändert; diese Instanz behält ihren Stand
+   // (bis 1.73 ersetzte sie die Datei dann mit ihrem ganzen Stand und konnte neuere Werte anderer Instanzen
+   // überschreiben). Fehlt die Datei, gilt der Stand dieser Instanz.
+   if(File.Exists(FilePath)) {
+    Exception readError=null;
+    for(int attempt=1;attempt<=3;attempt++) {
+     try {
+      Reset();
+      Parse(UpdateCheck.ReadLinesLimited(FilePath,MaxBytes));
+      disk=Capture();
+      diskFiles=new List<string>(Files);
+      readError=null;
+      break;
+     } catch(Exception ex) {
+      readError=ex;
+      if(attempt<3)Thread.Sleep(200);
+     }
     }
-   } catch(Exception ex) {
-    readable=false;
-    Log.Write("Einstellungen","Einstellungsdatei vor dem Speichern nicht lesbar, sie wird mit dem Stand dieser Instanz ersetzt: "+ex.Message);
+    if(readError!=null) {
+     Reset();
+     Parse(JoinGroups(mine).Split(new[]{"\r\n"},StringSplitOptions.RemoveEmptyEntries));
+     Log.Write("Einstellungen","Nicht gespeichert – die Einstellungsdatei ließ sich vor dem Speichern nicht lesen, sie bleibt unverändert: "+readError.Message);
+     return;
+    }
    }
    var text=new StringBuilder();
    foreach(string g in Groups) {
-    bool changed=!readable||baseline==null||mine[g]!=baseline[g];
+    bool changed=baseline==null||mine[g]!=baseline[g];
     // gemerkte Verbindungen: nur die eigenen Hinzufügungen und Entfernungen auf die aktuelle Liste anwenden, damit
     // eine andere Instanz, die inzwischen eine andere Verbindung gemerkt hat, sie nicht wieder verliert
-    if(g=="Datei"&&changed&&readable&&baselineFiles!=null)
+    if(g=="Datei"&&changed&&baselineFiles!=null)
      text.Append(FilesFragment(MergeFiles(baselineFiles,mineFiles,diskFiles)));
     else text.Append(changed?mine[g]:disk[g]);
    }
@@ -162,6 +176,13 @@ static class UpdateSettings {
    if(!baseFiles.Contains(f,cmp)&&!result.Contains(f,cmp))result.Add(f);
   while(result.Count>MaxFiles)result.RemoveAt(0);
   return result;
+ }
+
+ // Alle Gruppen in der Reihenfolge der Datei als INI-Text
+ static string JoinGroups(Dictionary<string,string> groups) {
+  var text=new StringBuilder();
+  foreach(string g in Groups)text.Append(groups[g]);
+  return text.ToString();
  }
 
  static string FilesFragment(List<string> files) {

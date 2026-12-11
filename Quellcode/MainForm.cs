@@ -613,18 +613,25 @@ public class MainForm:Form {
      return;
     }
     await CheckForUpdates(true);
-    if(update==null) {InstallNow=false;return;}
-    // nur das Release, dem in der alten Instanz zugestimmt wurde (Version und signierte Prüfsumme aus dem Auftrag);
-    // ist inzwischen ein anderes veröffentlicht, erneut fragen (Rückfrage mit der neuen Version)
-    if(!String.Equals(update.Version,ApprovedVersion,StringComparison.Ordinal)||
-       !String.Equals(update.Sha256,ApprovedSha256,StringComparison.OrdinalIgnoreCase)) {
-     Log.Write("Update","Updateauftrag für Version "+ApprovedVersion+", gefunden wurde "+update.Version+
-      " (oder eine andere Prüfsumme) – nicht ohne neue Zustimmung installiert.");
-     InstallNow=false;
-     await InstallUpdate();
-     return;
+    if(update!=null) {
+     // nur das Release, dem in der alten Instanz zugestimmt wurde (Version und signierte Prüfsumme aus dem Auftrag);
+     // ist inzwischen ein anderes veröffentlicht, erneut fragen (Rückfrage mit der neuen Version)
+     if(!String.Equals(update.Version,ApprovedVersion,StringComparison.Ordinal)||
+        !String.Equals(update.Sha256,ApprovedSha256,StringComparison.OrdinalIgnoreCase)) {
+      Log.Write("Update","Updateauftrag für Version "+ApprovedVersion+", gefunden wurde "+update.Version+
+       " (oder eine andere Prüfsumme) – nicht ohne neue Zustimmung installiert.");
+      InstallNow=false;
+      await InstallUpdate();
+     }
+     else await InstallUpdate(true,true);
     }
-    await InstallUpdate(true,true);
+    // Ab 1.74 (Befund P3 vom 11.12.2026): Endet der übernommene Auftrag, ohne dass RDP Pilot für die Installation
+    // beendet wird (kein Update gefunden, anderes Release abgelehnt, Installation gescheitert), normal weiterlaufen,
+    // mit der üblichen Prüfung nach dem Start
+    if(!installing&&!IsDisposed) {
+     InstallNow=false;
+     StartUpdateTimer();
+    }
    }));
    return;
   }

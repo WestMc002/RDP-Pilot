@@ -136,6 +136,10 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.74  Einstellungen: Lässt sich die Einstellungsdatei vor dem Speichern nicht lesen,
+      bleibt sie unverändert, statt mit dem Stand dieser Instanz ersetzt zu werden.
+      Update aus einer Instanz mit Administratorrechten: Wird danach nichts
+      installiert, läuft die automatische Update-Prüfung wie nach jedem Start.
 1.73  Aufklappliste der Verbindungen: oben und unten wieder etwas mehr Leerraum
       (einheitlich mit den Menüs der anderen eigenen Programme).
 1.72  Aufklappliste der Verbindungen: oben und unten etwas weniger Leerraum (wie die
