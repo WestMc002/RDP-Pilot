@@ -84,10 +84,17 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $ver = '${{ steps.ver.outputs.ver }}'
-          # neuester Commit, dessen Titel genau diese Versionsnummer nennt
-          $genau = '^[0-9a-f]+ RDP Pilot ' + [regex]::Escape($ver) + '(?=[ :]|$)'
+          # "Änderungen" = Zeilen mit "- " aus dem Commit mit genau dem Titel "RDP Pilot <Version> – Änderungen";
+          # andere Commits mit der Versionsnummer im Titel (z. B. der Datei-Commit "RDP Pilot <Version>") zählen
+          # dafür nicht. Nur ältere Versionen ohne solchen Commit: neuester Commit, dessen Titel genau diese
+          # Version nennt (1.68 darf nicht auf 1.680 oder 1.68.2026.1206 passen)
+          $titel = 'RDP Pilot ' + $ver + ' – Änderungen'
           $sha = $null
-          $treffer = git log --format='%H %s' | Where-Object { $_ -match $genau } | Select-Object -First 1
+          $treffer = git log --format='%H %s' | Where-Object { $_.Substring($_.IndexOf(' ') + 1) -ceq $titel } | Select-Object -First 1
+          if(-not $treffer) {
+            $genau = '^[0-9a-f]+ RDP Pilot ' + [regex]::Escape($ver) + '(?=[ :]|$)'
+            $treffer = git log --format='%H %s' | Where-Object { $_ -match $genau } | Select-Object -First 1
+          }
           if($treffer) { $sha = $treffer.Split(' ')[0] }
           # Text des Versions-Commits: Zeilen mit "- " auf Deutsch, danach eine Zeile "English:" und dieselben
           # Punkte auf Englisch. Ohne "English:" gelten alle Punkte als deutsch (Versionen vor der Umstellung).
