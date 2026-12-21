@@ -56,7 +56,7 @@ public class AboutDialog:Form {
 
  internal AboutDialog(string folder) {
   this.folder=folder;
-  Text=Texte.Get(TextId.AboutTitle,AppInfo.FullName);
+  Text=L.F("Info über {0}",AppInfo.FullName);
   try {Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);} catch {}
   // Normaler Rahmen wie beim Hauptfenster (Icon mit gleichem Abstand), Größe bleibt fest
   FormBorderStyle=FormBorderStyle.Sizable;
@@ -68,11 +68,11 @@ public class AboutDialog:Form {
   BackColor=Ui.Bg;ForeColor=Ui.TextColor;Font=Ui.UiFont;
 
   // Screenshots: keine Prüfung, Stand fest "Aktuell" (Globale Richtlinien)
-  string today=Texte.Get(TextId.LastChecked,Texte.Date(DateTime.Now));
+  string today=L.F("Zuletzt geprüft {0}",L.Date(DateTime.Now));
   var updates=Demo.Active?new UpdateHooks{
-   Status=()=>new UpdateStatus(UpdateKind.Current,Texte.Get(TextId.Current),today),
+   Status=()=>new UpdateStatus(UpdateKind.Current,L.T("Aktuell"),today),
    Auto=()=>true,
-   CheckNow=()=>System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current,Texte.Get(TextId.Current),today)),
+   CheckNow=()=>System.Threading.Tasks.Task.FromResult(new UpdateStatus(UpdateKind.Current,L.T("Aktuell"),today)),
    CanInstall=()=>false
   }:Updates;
   int W=Ui.Px(updates!=null?540:480); // mit Updates-Zeilen breiter
@@ -86,7 +86,7 @@ public class AboutDialog:Form {
   Controls.Add(new Label{Text=AppInfo.FullName,Font=Ui.TitleFont,ForeColor=Ui.TextColor,BackColor=Ui.Bg,TextAlign=ContentAlignment.MiddleCenter,Location=new Point(0,y),Size=new Size(W,Ui.Px(38)),UseMnemonic=false});
   y+=Ui.Px(38);
   // Angezeigt wird nur Haupt.Neben; die volle Nummer mit Datum steht im Tooltip (Kurze Versionsnummer)
-  var versionLabel=new Label{Text=Texte.Get(TextId.VersionX,AppInfo.DisplayVersion),Font=Ui.UiFont,ForeColor=Ui.Accent,BackColor=Ui.Bg,TextAlign=ContentAlignment.MiddleCenter,Location=new Point(0,y),Size=new Size(W,Ui.Px(26))};
+  var versionLabel=new Label{Text=L.F("Version {0}",AppInfo.DisplayVersion),Font=Ui.UiFont,ForeColor=Ui.Accent,BackColor=Ui.Bg,TextAlign=ContentAlignment.MiddleCenter,Location=new Point(0,y),Size=new Size(W,Ui.Px(26))};
   Controls.Add(versionLabel);
   y+=Ui.Px(40);
 
@@ -96,14 +96,14 @@ public class AboutDialog:Form {
   table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,LabelWidth));
   table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
   var tip=new ModernToolTip();
-  tip.SetToolTip(versionLabel,Texte.Get(TextId.FullVersionTip,AppInfo.Version));
+  tip.SetToolTip(versionLabel,L.F("Vollständige Versionsnummer: {0}",AppInfo.Version));
   string built;
-  try {built=Texte.Date(File.GetLastWriteTime(Application.ExecutablePath));} catch {built="-";}
-  AddRow(table,tip,Texte.Get(TextId.RowDeveloper),AppInfo.Author);
-  AddRow(table,tip,Texte.Get(TextId.RowBuilt),built);
-  AddRow(table,tip,Texte.Get(TextId.RowTheme),Texte.Get(TextId.ThemeFollowsWindows,Texte.Get(Ui.Dark?TextId.ThemeDark:TextId.ThemeLight)));
+  try {built=L.Date(File.GetLastWriteTime(Application.ExecutablePath));} catch {built="-";}
+  AddRow(table,tip,L.T("Entwickler"),AppInfo.Author);
+  AddRow(table,tip,L.T("Erstellt"),built);
+  AddRow(table,tip,L.T("Farbschema"),L.F("{0} (folgt Windows)",L.T(Ui.Dark?"dunkel":"hell")));
   // Bei den Demo-Screenshots kein privater Pfad im Bild
-  AddRow(table,tip,Texte.Get(TextId.RowProgram),Demo.Active?Demo.DemoProgramFolder:AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
+  AddRow(table,tip,L.T("Programm"),Demo.Active?Demo.DemoProgramFolder:AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
   card=new Card{Location=new Point(Ui.Px(24),y)};
   card.Controls.Add(table);
   int cardH=Ui.Px(10)+table.Height+Ui.Px(10);
@@ -118,11 +118,11 @@ public class AboutDialog:Form {
   y+=card.Height+Ui.Px(24);
 
   // Knöpfe
-  var manual=new ModernButton(Texte.Get(TextId.Manual),ButtonKind.Secondary,"");
+  var manual=new ModernButton(L.T("Anleitung"),ButtonKind.Secondary,"");
   manual.Click+=(s,e)=>OpenManual();
-  var connections=new ModernButton(Texte.Get(TextId.Connections),ButtonKind.Secondary,"");
+  var connections=new ModernButton(L.T("Verbindungen"),ButtonKind.Secondary,"");
   connections.Click+=(s,e)=>Open(this.folder);
-  var close=new ModernButton(Texte.Get(TextId.Close),ButtonKind.Primary,null){DialogResult=DialogResult.Cancel};
+  var close=new ModernButton(L.T("Schließen"),ButtonKind.Primary,null){DialogResult=DialogResult.Cancel};
   foreach(var b in new[]{manual,connections,close})b.Margin=new Padding(0);
   int gap=Ui.Px(14);
   int total=manual.Width+connections.Width+close.Width+2*gap;
@@ -162,7 +162,7 @@ public class AboutDialog:Form {
   var smallFont=new Font("Segoe UI",8.75f);
   panel.Disposed+=(s,e)=>{titleFont.Dispose();smallFont.Dispose();};
 
-  panel.Controls.Add(new Label{Text=Texte.Get(TextId.Updates),ForeColor=Ui.Muted,BackColor=Ui.Surface,AutoSize=false,
+  panel.Controls.Add(new Label{Text=L.T("Updates"),ForeColor=Ui.Muted,BackColor=Ui.Surface,AutoSize=false,
    Location=new Point(3,uy+Ui.Px(2)),Size=new Size(LabelWidth-3,Ui.Px(22)),TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false});
   var glyph=new StatusGlyph{BackColor=Ui.Surface,Location=new Point(x0,uy+Ui.Px(2)),Size=new Size(Ui.Px(20),Ui.Px(22))};
   int tx=x0+Ui.Px(23);
@@ -170,19 +170,19 @@ public class AboutDialog:Form {
    TextAlign=ContentAlignment.MiddleLeft,Font=titleFont,Location=new Point(tx,uy+Ui.Px(2))};
   var detail=new Label{ForeColor=Ui.Muted,BackColor=Ui.Surface,AutoSize=false,AutoEllipsis=true,UseMnemonic=false,
    TextAlign=ContentAlignment.TopLeft,Font=smallFont,Location=new Point(tx,uy+Ui.Px(23)),Padding=Padding.Empty};
-  var more=new Label{Text=Texte.Get(TextId.Details),ForeColor=Ui.Accent,BackColor=Ui.Surface,AutoSize=false,UseMnemonic=false,Font=smallFont,
+  var more=new Label{Text=L.T("Details"),ForeColor=Ui.Accent,BackColor=Ui.Surface,AutoSize=false,UseMnemonic=false,Font=smallFont,
    TextAlign=ContentAlignment.TopLeft,Cursor=Cursors.Hand,Visible=false,Padding=Padding.Empty,Margin=Padding.Empty};
   // Grau hinterlegtes Feld mit dem technischen Originaltext (markier- und kopierbar)
   var box=new Panel{BackColor=Ui.Bg,Visible=false,Padding=new Padding(Ui.Px(8),Ui.Px(6),Ui.Px(8),Ui.Px(6))};
   var boxText=new TextBox{Multiline=true,ReadOnly=true,WordWrap=true,BorderStyle=BorderStyle.None,BackColor=Ui.Bg,ForeColor=Ui.TextColor,
    Font=smallFont,Dock=DockStyle.Fill,ScrollBars=ScrollBars.None,TabStop=false};
   box.Controls.Add(boxText);
-  var check=new ModernButton(Texte.Get(TextId.CheckNow),ButtonKind.Secondary,Glyphs.Refresh);
-  var install=new ModernButton(Texte.Get(TextId.Update),ButtonKind.Primary,Glyphs.Download);
-  var page=new ModernButton(Texte.Get(TextId.ReleasePage),ButtonKind.Secondary,Glyphs.Link);
+  var check=new ModernButton(L.T("Jetzt prüfen"),ButtonKind.Secondary,Glyphs.Refresh);
+  var install=new ModernButton(L.T("Aktualisieren"),ButtonKind.Primary,Glyphs.Download);
+  var page=new ModernButton(L.T("Release-Seite"),ButtonKind.Secondary,Glyphs.Link);
   var tip=new ModernToolTip();
-  tip.SetToolTip(install,Texte.Get(TextId.TipInstallAbout));
-  tip.SetToolTip(page,Texte.Get(TextId.TipReleasePage));
+  tip.SetToolTip(install,L.T("Programm beenden, auf die neue Version aktualisieren und neu starten"));
+  tip.SetToolTip(page,L.T("Öffnet die Release-Seite auf GitHub."));
   foreach(var b in new[]{check,install,page}){b.Margin=Padding.Empty;b.Height=Ui.Px(30);panel.Controls.Add(b);}
   panel.Controls.Add(glyph);panel.Controls.Add(title);panel.Controls.Add(detail);panel.Controls.Add(more);panel.Controls.Add(box);
 
@@ -230,7 +230,7 @@ public class AboutDialog:Form {
    int delta=boxHeight+Ui.Px(8);
    expanded=open;
    box.Visible=open;
-   more.Text=Texte.Get(open?TextId.Less:TextId.Details);
+   more.Text=L.T(open?"Weniger":"Details");
    Grow(panel,open?delta:-delta);
    layout();
   };
@@ -248,7 +248,7 @@ public class AboutDialog:Form {
    title.ForeColor=st.Kind==UpdateKind.Available?Ui.Accent:st.Kind==UpdateKind.Checking?Ui.Muted:Ui.TextColor;
    // automatische Prüfung aus: statt "Zuletzt geprüft …" der Hinweis, warum nichts gefunden wird (Datum im Tooltip)
    bool autoOff=updates.Auto!=null&&!updates.Auto()&&(st.Kind==UpdateKind.Current||st.Kind==UpdateKind.Unknown&&String.IsNullOrEmpty(st.Detail));
-   detail.Text=autoOff?Texte.Get(TextId.AutoCheckOff):st.Detail;
+   detail.Text=autoOff?L.T("Automatische Prüfung aus"):st.Detail;
    tip.SetToolTip(detail,autoOff&&!String.IsNullOrEmpty(st.Detail)?st.Detail:detail.Text);
    tip.SetToolTip(title,st.Title);
    boxText.Text=st.More.Replace("\r\n","\n").Replace("\n","\r\n");
@@ -264,7 +264,7 @@ public class AboutDialog:Form {
   };
 
   check.Click+=async (s,e)=>{
-   show(new UpdateStatus(UpdateKind.Checking,Texte.Get(TextId.CheckingGitHub),""));
+   show(new UpdateStatus(UpdateKind.Checking,L.T("Prüfe auf GitHub …"),""));
    UpdateStatus st;
    try {st=await updates.CheckNow();}
    catch(Exception ex){st=UpdateStatus.FromError(ex);}
@@ -311,14 +311,14 @@ public class AboutDialog:Form {
  // (Englisch); fehlt die Datei der eingestellten Sprache, die andere
  void OpenManual() {
   string dir=AppDomain.CurrentDomain.BaseDirectory;
-  bool english=Texte.Language==UiLanguage.EN;
+  bool english=!L.German;
   var names=english?new[]{"Readme.txt","Liesmich.txt",AppInfo.FullName+" – Anleitung.docx"}
    :new[]{AppInfo.FullName+" – Anleitung.docx","Liesmich.txt","Readme.txt"};
   foreach(string name in names) {
    string file=Path.Combine(dir,name);
    if(File.Exists(file)){Open(file);return;}
   }
-  MessageBox.Show(this,Texte.Get(TextId.NoManual),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+  MessageBox.Show(this,L.T("Keine Anleitung im Programmordner gefunden."),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
  }
 
  static void Open(string path) {

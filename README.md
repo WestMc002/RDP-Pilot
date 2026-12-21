@@ -65,7 +65,7 @@ Einmal festlegen, auf welchem Bildschirm – oder auf welchen Bildschirmen – e
 - **Windows-11-Design:** heller/dunkler Modus und Windows-Akzentfarbe, Hilfetexte bei Mouseover
 - **Nur verbinden:** startet die Verbindung auf den gerade ausgewählten Monitoren, ohne die Datei zu ändern
 - **Deutsch und Englisch:** Sprache nach Windows oder fest in den Einstellungen (Automatisch / Deutsch / English)
-- **Einstellungen:** Sprache, Fenster (Position merken, Standardgröße) und Updates in einem eigenen Fenster; Größe und Bildschirm werden gemerkt
+- **Einstellungen:** Sprache, Fenster (Position merken, Standardgröße) und Updates als Seite im Hauptfenster; Größe und Bildschirm werden gemerkt
 - **Update-Prüfung:** bei jedem Start; auf Wunsch werden neue Versionen automatisch installiert („Automatisch aktualisieren“, Standard aus); installiert werden nur vom Herausgeber signierte Versionen
 
 ## Installation
@@ -93,7 +93,7 @@ zusätzlich /backup: vorher Sicherung .rdp.bak anlegen
 
 | Ordner / Datei | Inhalt |
 |---|---|
-| `Quellcode` | C#-Quellcode (Texte der Oberfläche in `Texte.cs`, Deutsch und Englisch) |
+| `Quellcode` | C#-Quellcode (Texte der Oberfläche deutsch im Code, Übersetzungen in `L.<Sprache>.cs`, z. B. `L.en.cs`) |
 | `Resources` | Icons und Logo, in die EXE eingebettet |
 | `Screenshots` | Bilder für diese Seite (Demo-Verbindung) |
 | `Erstellen.bat` | Build-Skript |

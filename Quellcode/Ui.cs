@@ -387,6 +387,11 @@ public class InfoBar:Control {
   BackColor=Ui.Bg;
  }
  public InfoKind Kind{get{return kind;}set{kind=value;Invalidate();}}
+ // Passt der Text nicht in die Zeile, wird er mit "…" gekürzt (Clipped); ClippedChanged meldet das, damit das
+ // Fenster den ganzen Text als Tooltip zeigt (Globale Richtlinien › Info- und Statuszeilen, ab 1.79)
+ public bool Clipped{get;private set;}
+ public event EventHandler ClippedChanged;
+ string reported;
  public void SetMessage(string text,InfoKind kind){this.kind=kind;Text=text;Invalidate();}
  protected override void OnTextChanged(EventArgs e){base.OnTextChanged(e);Invalidate();}
  Color KindColor() {
@@ -419,11 +424,17 @@ public class InfoBar:Control {
    TextRenderer.DrawText(g,KindGlyph(),Ui.IconFont,new Rectangle(x,0,Ui.Px(20),Height),color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
    x+=Ui.Px(34);
   }
-  var flags=TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.Left;
+  // immer einzeilig (Globale Richtlinien › Info- und Statuszeilen, 21.12.2026); zu langer Text mit "…" gekürzt
+  var flags=TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.Left;
   var area=new Rectangle(x,0,Math.Max(10,Width-x-Ui.Px(16)),Height);
-  Size size=TextRenderer.MeasureText(g,Text,Ui.UiFont,new Size(area.Width,int.MaxValue),flags);
-  area.Y=Math.Max(0,(Height-size.Height)/2);area.Height=size.Height+2;
-  TextRenderer.DrawText(g,Text,Ui.UiFont,area,Ui.InfoText,flags);
+  string text=(Text??"").Replace("\r\n"," ").Replace('\n',' ');
+  bool clipped=TextRenderer.MeasureText(g,text,Ui.UiFont,new Size(int.MaxValue,area.Height),flags).Width>area.Width;
+  TextRenderer.DrawText(g,text,Ui.UiFont,area,Ui.InfoText,flags|TextFormatFlags.EndEllipsis);
+  string state=(clipped?"1":"0")+Text;
+  if(state!=reported) {
+   reported=state;Clipped=clipped;
+   if(ClippedChanged!=null)BeginInvoke(new Action(()=>{if(!IsDisposed&&ClippedChanged!=null)ClippedChanged(this,EventArgs.Empty);}));
+  }
  }
 }
 

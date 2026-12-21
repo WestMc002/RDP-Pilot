@@ -101,7 +101,7 @@ public class MonitorMap:Control {
    hover=nr;Invalidate();
    var m=monitors.FirstOrDefault(x=>x.Nr==nr);
    tip.SetToolTip(this,m!=null?
-    Texte.Get(TextId.MonitorTip,m.Nr,m.Bounds.Width,m.Bounds.Height,m.Primary?Texte.Get(TextId.PrimaryMark):"",
+    L.F("Monitor {0}: {1} x {2}{3}\nLinksklick: auswählen oder abwählen\nRechtsklick: als Hauptmonitor festlegen (Taskleiste der Sitzung)\n\nTechnik: {4}, Position {5}, {6}, mstsc-ID {7}",m.Nr,m.Bounds.Width,m.Bounds.Height,m.Primary?L.T(" (primär)"):"",
      m.Name,m.Bounds.X,m.Bounds.Y,m.Id):"");
   }
   Cursor=nr>0?Cursors.Hand:Cursors.Default;
@@ -189,15 +189,15 @@ public class MonitorMap:Control {
    }
    // Kennzeichnungen unten links
    var tags=new List<string>();
-   if(m.Nr==mainNr)tags.Add(Texte.Get(TextId.TagMain));
-   if(m.Primary)tags.Add(Texte.Get(TextId.TagPrimary));
+   if(m.Nr==mainNr)tags.Add(L.T("Hauptmonitor"));
+   if(m.Primary)tags.Add(L.T("Primär"));
    int tx=rect.X+Ui.Px(8);
    foreach(string tag in tags) {
     Size ts=TextRenderer.MeasureText(g,tag,Ui.SmallFont,Size.Empty,center);
     int ph=ts.Height+Ui.Px(4),pw=ts.Width+Ui.Px(12);
     if(tx+pw>rect.Right-Ui.Px(6)||rect.Height<ph*3)break;
     var pill=new Rectangle(tx,rect.Bottom-ph-Ui.Px(8),pw,ph);
-    bool isMain=tag==Texte.Get(TextId.TagMain);
+    bool isMain=tag==L.T("Hauptmonitor");
     Color pf=on?(isMain?Ui.OnPrimary:Color.FromArgb(55,Ui.OnPrimary)):Ui.Blend(Ui.Surface2,Ui.Accent,0.14f);
     Color pt=on?(isMain?Ui.Primary:Ui.OnPrimary):Ui.Accent;
     using(var path=Ui.Round(pill,ph/2))
@@ -280,7 +280,7 @@ public class IdentifyOverlay:Form {
   using(var pen=new Pen(selected?Ui.Primary:Ui.Border,2f)) g.DrawRectangle(pen,1,1,Width-2,Height-2);
   var center=TextFormatFlags.HorizontalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix;
   string number=monitor.Nr.ToString();
-  string text=monitor.Bounds.Width+" x "+monitor.Bounds.Height+(selected?Texte.Get(TextId.TagSelected):"");
+  string text=monitor.Bounds.Width+" x "+monitor.Bounds.Height+(selected?L.T("  ·  ausgewählt"):"");
   Size ns=TextRenderer.MeasureText(g,number,numberFont,Size.Empty,center);
   Size ts=TextRenderer.MeasureText(g,text,textFont,Size.Empty,center);
   int y=(Height-ns.Height-ts.Height)/2;

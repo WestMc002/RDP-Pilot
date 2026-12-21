@@ -71,13 +71,15 @@ Klick auf die Versionsnummer oben öffnet das Info-Fenster mit Version,
 Eckdaten, Anleitung, dem Ordner der Verbindungen und dem Update-Stand.
 
 Einstellungen
-Die Schaltfläche "Einstellungen" oben rechts öffnet das Einstellungsfenster.
-"Speichern" übernimmt die Änderungen ("Gespeichert." erscheint kurz),
-"Abbrechen" verwirft sie; beim Schließen mit X wird bei offenen Änderungen
-nachgefragt.
+Die Schaltfläche "Einstellungen" oben rechts zeigt die Einstellungen im
+Hauptfenster an Stelle der Verbindung. "Speichern" (Enter) übernimmt die
+Änderungen, "Abbrechen" (Esc) verwirft sie; beide führen zur Verbindung
+zurück. Beim Schließen mit X wird bei offenen Änderungen nachgefragt.
 - Allgemein / Sprache: Die Oberfläche gibt es auf Deutsch und Englisch.
-  "Automatisch" richtet sich nach der Windows-Anzeigesprache (Deutsch bei
-  Deutsch, sonst Englisch), sonst fest Deutsch oder English. Nach dem Speichern
+  "Automatisch" richtet sich nach der Windows-Anzeigesprache (gibt es diese
+  Sprache nicht, Englisch), sonst fest Deutsch oder English. Weitere Sprachen
+  kommen dazu, wenn jemand eine Übersetzung beisteuert; fehlt dort ein Text,
+  erscheint er englisch. Nach dem Speichern
   öffnet sich das Hauptfenster gleich in der neuen Sprache. "Anleitung" öffnet
   Liesmich.txt (Deutsch) bzw. Readme.txt (Englisch). Fehlerprotokoll und
   technische Details bleiben deutsch.
@@ -136,6 +138,17 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.80  Einstellungen als Seite im Hauptfenster statt in einem eigenen Fenster;
+      "Speichern" und "Abbrechen" führen zur Verbindung zurück.
+      Erfolgsmeldungen ("Gespeichert …", "Einstellungen gespeichert.",
+      wiederhergestellt, Update installiert) verschwinden nach 5 Sekunden.
+      Die Infozeile bleibt einzeilig; zu lange Meldungen werden mit "…"
+      gekürzt, der ganze Text steht im Tooltip. Die Karten der Einstellungen
+      wachsen mit der Fensterbreite.
+      Texte der Oberfläche technisch neu geordnet (Grundlage für weitere Sprachen):
+      "Automatisch" nimmt die Windows-Anzeigesprache, sonst Englisch; fehlt ein
+      Text in einer Sprache, erscheint er englisch. Gespeichert wird der
+      Sprachcode (de, en); ältere Versionen lesen ihn weiter.
 1.74  Einstellungen: Lässt sich die Einstellungsdatei vor dem Speichern nicht lesen,
       bleibt sie unverändert, statt mit dem Stand dieser Instanz ersetzt zu werden.
       Update aus einer Instanz mit Administratorrechten: Wird danach nichts

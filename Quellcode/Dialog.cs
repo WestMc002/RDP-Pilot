@@ -85,12 +85,12 @@ public class MsgDialog:Form {
   // Schaltflächen nach Art, Reihenfolge wie bei Windows
   var spec=new List<KeyValuePair<string,DialogResult>>();
   switch(buttons) {
-   case MessageBoxButtons.OKCancel: spec.Add(Pair(Texte.Get(TextId.Ok),DialogResult.OK));spec.Add(Pair(Texte.Get(TextId.Cancel),DialogResult.Cancel));break;
-   case MessageBoxButtons.YesNo: spec.Add(Pair(Texte.Get(TextId.Yes),DialogResult.Yes));spec.Add(Pair(Texte.Get(TextId.No),DialogResult.No));break;
-   case MessageBoxButtons.YesNoCancel: spec.Add(Pair(Texte.Get(TextId.Yes),DialogResult.Yes));spec.Add(Pair(Texte.Get(TextId.No),DialogResult.No));spec.Add(Pair(Texte.Get(TextId.Cancel),DialogResult.Cancel));break;
-   case MessageBoxButtons.RetryCancel: spec.Add(Pair(Texte.Get(TextId.Retry),DialogResult.Retry));spec.Add(Pair(Texte.Get(TextId.Cancel),DialogResult.Cancel));break;
-   case MessageBoxButtons.AbortRetryIgnore: spec.Add(Pair(Texte.Get(TextId.Cancel),DialogResult.Abort));spec.Add(Pair(Texte.Get(TextId.Retry),DialogResult.Retry));spec.Add(Pair(Texte.Get(TextId.Ignore),DialogResult.Ignore));break;
-   default: spec.Add(Pair(Texte.Get(TextId.Ok),DialogResult.OK));break;
+   case MessageBoxButtons.OKCancel: spec.Add(Pair(L.T("OK"),DialogResult.OK));spec.Add(Pair(L.T("Abbrechen"),DialogResult.Cancel));break;
+   case MessageBoxButtons.YesNo: spec.Add(Pair(L.T("Ja"),DialogResult.Yes));spec.Add(Pair(L.T("Nein"),DialogResult.No));break;
+   case MessageBoxButtons.YesNoCancel: spec.Add(Pair(L.T("Ja"),DialogResult.Yes));spec.Add(Pair(L.T("Nein"),DialogResult.No));spec.Add(Pair(L.T("Abbrechen"),DialogResult.Cancel));break;
+   case MessageBoxButtons.RetryCancel: spec.Add(Pair(L.T("Wiederholen"),DialogResult.Retry));spec.Add(Pair(L.T("Abbrechen"),DialogResult.Cancel));break;
+   case MessageBoxButtons.AbortRetryIgnore: spec.Add(Pair(L.T("Abbrechen"),DialogResult.Abort));spec.Add(Pair(L.T("Wiederholen"),DialogResult.Retry));spec.Add(Pair(L.T("Ignorieren"),DialogResult.Ignore));break;
+   default: spec.Add(Pair(L.T("OK"),DialogResult.OK));break;
   }
   // Esc bzw. X: bei Ja/Nein wie „Nein“, bei OK wie „OK“, sonst wie „Abbrechen“
   escapeResult=buttons==MessageBoxButtons.YesNo?DialogResult.No:buttons==MessageBoxButtons.OK?DialogResult.OK:
@@ -127,7 +127,7 @@ public class MsgDialog:Form {
   if(details!=null) {
    // Link wie „Details“ im Info-Fenster: Akzentfarbe, Handzeiger; klappt die Gesamtliste auf
    detailsSource=details;
-   detailsLinkText=String.IsNullOrEmpty(detailsLink)?Texte.Get(TextId.Details):detailsLink;
+   detailsLinkText=String.IsNullOrEmpty(detailsLink)?L.T("Details"):detailsLink;
    detailsLabel=new Label{Text=detailsLinkText,AutoSize=true,UseMnemonic=false,ForeColor=Ui.Accent,BackColor=Ui.Bg,Font=Font,
     Cursor=Cursors.Hand,Location=new Point(textX,y+Ui.Px(10))};
    detailsLabel.Click+=(s,e)=>ToggleDetails();
@@ -164,7 +164,7 @@ public class MsgDialog:Form {
   foreach(var b in buttonList)b.Top+=shift;
   ClientSize=new Size(ClientSize.Width,ClientSize.Height+shift);
   panel.Visible=open;
-  detailsLabel.Text=open?Texte.Get(TextId.Less):detailsLinkText;
+  detailsLabel.Text=open?L.T("Weniger"):detailsLinkText;
   if(open){detailsBox.SelectionStart=0;detailsBox.SelectionLength=0;}
   MinimumSize=Size;MaximumSize=Size;
  }

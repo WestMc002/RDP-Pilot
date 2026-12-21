@@ -69,7 +69,7 @@ The interface is available in **German and English** (follows the Windows displa
 - **Windows 11 design:** light/dark mode and Windows accent color, help texts on mouse-over
 - **Connect only:** starts the connection on the monitors currently selected without changing the file
 - **German and English:** language follows Windows or is set in the settings (Automatic / Deutsch / English)
-- **Settings:** language, window (remember position, default size) and updates in a separate window; size and screen are remembered
+- **Settings:** language, window (remember position, default size) and updates as a page in the main window; size and screen are remembered
 - **Update check:** at every start; optionally installs new versions automatically ("Update automatically", off by default); only releases signed by the publisher are installed
 
 ## Installation
@@ -97,7 +97,7 @@ Run `Erstellen.bat` in the project folder. It compiles with the C# compiler of .
 
 | Folder / file | Content |
 |---|---|
-| `Quellcode` | C# source code (interface texts in `Texte.cs`, German and English) |
+| `Quellcode` | C# source code (interface texts in German in the code, translations in `L.<language>.cs`, e.g. `L.en.cs`) |
 | `Resources` | icons and logo, embedded into the EXE |
 | `Screenshots` | images for this page (demo connection) |
 | `Erstellen.bat` | build script |

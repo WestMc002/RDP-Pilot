@@ -71,12 +71,15 @@ Clicking the version number at the top opens the about window with version,
 key data, manual, the folder of the connections and the update status.
 
 Settings
-The "Settings" button at the top right opens the settings window. "Save"
-applies the changes ("Saved." appears briefly), "Cancel" discards them; when
-closing with X while changes are open, the program asks first.
+The "Settings" button at the top right shows the settings in the main window
+in place of the connection. "Save" (Enter) applies the changes, "Cancel" (Esc)
+discards them; both return to the connection. When closing with X while
+changes are open, the program asks first.
 - General / Language: The user interface is available in German and English.
-  "Automatic" follows the Windows display language (German for German,
-  otherwise English), otherwise fixed Deutsch or English. After saving, the
+  "Automatic" follows the Windows display language (English if that language
+  is not available), otherwise fixed Deutsch or English. More languages are
+  added when someone contributes a translation; texts still missing there
+  appear in English. After saving, the
   main window reopens in the new language right away. "Manual" opens
   Readme.txt (English) or Liesmich.txt (German). The error log and technical
   details stay in German.

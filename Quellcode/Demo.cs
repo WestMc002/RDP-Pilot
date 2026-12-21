@@ -99,6 +99,13 @@ static class Demo {
       }
       form.SetConnectionListOpenForDemo(false);
       Pump(200);
+
+      // Einstellungen (ab 1.75 als Seite im Hauptfenster)
+      form.ShowSettingsForDemo(true);
+      Pump(800);
+      Save(Capture(backdrop,FrameBounds(form),Margin(form),form.Handle),Path.Combine(outDir,"einstellungen-"+suffix+".png"));
+      form.ShowSettingsForDemo(false);
+      Pump(200);
       form.Close();
      }
      Pump(300);
@@ -113,18 +120,6 @@ static class Demo {
       Pump(1200);
       Save(Capture(backdrop,FrameBounds(about),Margin(about),about.Handle),Path.Combine(outDir,"info-"+suffix+".png"));
       about.Close();
-     }
-     Pump(300);
-
-     // Einstellungen
-     using(var settings=new SettingsDialog()) {
-      settings.StartPosition=FormStartPosition.CenterScreen;
-      settings.Show();
-      settings.TopMost=true;
-      settings.Activate();
-      Pump(1200);
-      Save(Capture(backdrop,FrameBounds(settings),Margin(settings),settings.Handle),Path.Combine(outDir,"einstellungen-"+suffix+".png"));
-      settings.Close();
      }
      Pump(300);
     }
