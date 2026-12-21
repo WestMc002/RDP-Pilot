@@ -138,6 +138,9 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.81  Einheitliche Knöpfe wie in den anderen Programmen: 36 Pixel hoch, mindestens
+      120 breit, Symbole größer und genau mittig; "Speichern" in den Einstellungen
+      mit Diskette, Knöpfe in Rückfragen gleich breit.
 1.80  Einstellungen als Seite im Hauptfenster statt in einem eigenen Fenster;
       "Speichern" und "Abbrechen" führen zur Verbindung zurück.
       Erfolgsmeldungen ("Gespeichert …", "Einstellungen gespeichert.",

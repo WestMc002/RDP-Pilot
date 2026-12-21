@@ -162,7 +162,7 @@ public class MainForm:Form {
   // rechts "Ordner öffnen", links daneben "Einstellungen" (ab 1.68)
   header.Resize+=(s,e)=>{
    openFolder.Location=new Point(header.Width-openFolder.Width,(header.Height-openFolder.Height)/2);
-   settingsButton.Location=new Point(openFolder.Left-Ui.Px(8)-settingsButton.Width,openFolder.Top);
+   settingsButton.Location=new Point(openFolder.Left-Ui.Px(10)-settingsButton.Width,openFolder.Top);
   };
 
   // Karte Verbindung
@@ -197,7 +197,7 @@ public class MainForm:Form {
   EventHandler alignRestore=(s,e)=>{
    int used=0;
    foreach(var b in new[]{connect,save,start})used+=b.Width+b.Margin.Horizontal;
-   restore.Margin=new Padding(Math.Max(Ui.Px(8),actions.ClientSize.Width-used-restore.Width),0,0,0);
+   restore.Margin=new Padding(Math.Max(Ui.Px(10),actions.ClientSize.Width-used-restore.Width),0,0,0);
   };
   actions.Resize+=alignRestore;restore.SizeChanged+=alignRestore;
 
@@ -221,7 +221,7 @@ public class MainForm:Form {
   layout.RowStyles.Add(new RowStyle(SizeType.Absolute,0)); // Update-Hinweis
   layout.RowStyles.Add(new RowStyle(SizeType.Absolute,Ui.Px(44)+Ui.Px(54)+Ui.Px(16)+Ui.Px(14)));
   layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-  layout.RowStyles.Add(new RowStyle(SizeType.Absolute,Ui.Px(52)));
+  layout.RowStyles.Add(new RowStyle(SizeType.Absolute,Ui.Px(50))); // Knöpfe 36 + 14 Abstand
   layout.RowStyles.Add(new RowStyle(SizeType.Absolute,Ui.Px(66)));
   layout.RowStyles.Add(new RowStyle(SizeType.Absolute,Ui.Px(38)));
   layout.Controls.Add(header,0,0);layout.Controls.Add(updateBar,0,1);layout.Controls.Add(connectionCard,0,2);layout.Controls.Add(monitorCard,0,3);
@@ -247,7 +247,7 @@ public class MainForm:Form {
    mapHeight=(int)(mapWidth*(double)u.Height/u.Width)+Ui.Px(32);
    mapHeight=Math.Max(Ui.Px(200),Math.Min(Ui.Px(420),mapHeight));
   }
-  int fixedHeight=Ui.Px(18)+Ui.Px(76)+Ui.Px(128)+Ui.Px(44)+Ui.Px(96)+Ui.Px(44)+Ui.Px(16)+Ui.Px(14)+Ui.Px(52)+Ui.Px(66)+Ui.Px(38)+Ui.Px(11);
+  int fixedHeight=Ui.Px(18)+Ui.Px(76)+Ui.Px(128)+Ui.Px(44)+Ui.Px(96)+Ui.Px(44)+Ui.Px(16)+Ui.Px(14)+Ui.Px(50)+Ui.Px(66)+Ui.Px(38)+Ui.Px(11);
   ClientSize=new Size(width,Math.Min(fixedHeight+mapHeight,work.Height-Ui.Px(40)));
   int chrome=Height-ClientSize.Height;
   MinimumSize=new Size(Math.Min(Ui.Px(820),work.Width),Math.Min(fixedHeight+Ui.Px(160)+chrome,work.Height));

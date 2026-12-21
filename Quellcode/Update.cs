@@ -2913,7 +2913,7 @@ class UpdateBar:Control {
   Later=new ModernButton(L.T("Später"),ButtonKind.Secondary,null);
   foreach(var b in new[]{Install,Page,Later}) {
    b.Margin=Padding.Empty;
-   b.Height=Ui.Px(32);
+   b.RowSize=true;
    Controls.Add(b);
   }
  }
@@ -2931,7 +2931,7 @@ class UpdateBar:Control {
   foreach(var b in new[]{Later,Page,Install}) {
    x-=b.Width;
    b.Location=new Point(x,(Height-b.Height)/2);
-   x-=Ui.Px(8);
+   x-=Ui.Px(10);
   }
  }
  protected override void OnPaint(PaintEventArgs e) {

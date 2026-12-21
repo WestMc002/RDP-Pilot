@@ -124,7 +124,7 @@ public class AboutDialog:Form {
   connections.Click+=(s,e)=>Open(this.folder);
   var close=new ModernButton(L.T("Schließen"),ButtonKind.Primary,null){DialogResult=DialogResult.Cancel};
   foreach(var b in new[]{manual,connections,close})b.Margin=new Padding(0);
-  int gap=Ui.Px(14);
+  int gap=Ui.Px(10);
   int total=manual.Width+connections.Width+close.Width+2*gap;
   int bx=(W-total)/2;
   manual.Location=new Point(bx,y);
@@ -183,7 +183,7 @@ public class AboutDialog:Form {
   var tip=new ModernToolTip();
   tip.SetToolTip(install,L.T("Programm beenden, auf die neue Version aktualisieren und neu starten"));
   tip.SetToolTip(page,L.T("Öffnet die Release-Seite auf GitHub."));
-  foreach(var b in new[]{check,install,page}){b.Margin=Padding.Empty;b.Height=Ui.Px(30);panel.Controls.Add(b);}
+  foreach(var b in new[]{check,install,page}){b.Margin=Padding.Empty;b.RowSize=true;panel.Controls.Add(b);}
   panel.Controls.Add(glyph);panel.Controls.Add(title);panel.Controls.Add(detail);panel.Controls.Add(more);panel.Controls.Add(box);
 
   bool expanded=false;

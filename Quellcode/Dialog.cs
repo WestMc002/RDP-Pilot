@@ -102,12 +102,13 @@ public class MsgDialog:Form {
   int buttonsWidth=0;
   for(int i=0;i<spec.Count;i++) {
    var b=new ModernButton(spec[i].Key,i==defaultIndex?ButtonKind.Primary:ButtonKind.Secondary,null);
-   b.Width=Math.Max(b.Width,Ui.Px(110));
    var result=spec[i].Value;
    b.Click+=(s,e)=>{escape=false;DialogResult=result;};
    created.Add(b);
-   buttonsWidth+=b.Width+(i>0?Ui.Px(8):0);
   }
+  // alle Knöpfe gleich breit, 10 Abstand (Globale Richtlinien › Knopfgröße und Aussehen)
+  ModernButton.SameWidth(created.ToArray());
+  for(int i=0;i<created.Count;i++)buttonsWidth+=created[i].Width+(i>0?Ui.Px(10):0);
   width=Math.Max(width,pad+buttonsWidth+pad);
 
   int textWidth=width-textX-pad;
@@ -141,7 +142,7 @@ public class MsgDialog:Form {
    b.Location=new Point(x,y);
    Controls.Add(b);
    buttonList.Add(b);
-   x+=b.Width+Ui.Px(8);
+   x+=b.Width+Ui.Px(10);
   }
   ClientSize=new Size(width,y+created[0].Height+pad);
 

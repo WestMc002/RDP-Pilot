@@ -183,7 +183,7 @@ public static class Ui {
   }
  }
 
- public static Font UiFont,UiSemibold,TitleFont,SmallFont,NumberFont,IconFont,SmallIconFont;
+ public static Font UiFont,UiSemibold,TitleFont,SmallFont,NumberFont,IconFont,SmallIconFont,RowButtonFont;
  public static void Init() {
   ApplyPalette(DetectDark());
   using(var g=Graphics.FromHwnd(IntPtr.Zero)) S=g.DpiX/96f;
@@ -196,6 +196,26 @@ public static class Ui {
   NumberFont=Pick(new[]{"Segoe UI Variable Display Semibold","Segoe UI Semibold"},20f)??new Font("Segoe UI",20f,FontStyle.Bold);
   IconFont=Pick(new[]{"Segoe Fluent Icons","Segoe MDL2 Assets"},11f);
   SmallIconFont=Pick(new[]{"Segoe Fluent Icons","Segoe MDL2 Assets"},8f);
+  // Knöpfe in Kartenzeilen: 10 pt halbfett (Globale Richtlinien › Knopfgröße und Aussehen)
+  RowButtonFont=Pick(new[]{"Segoe UI Variable Text Semibold","Segoe UI Semibold"},10f)??new Font("Segoe UI",10f,FontStyle.Bold);
+ }
+ // Symbol aus Segoe Fluent Icons in 12 pt (16 × 16 × Skalierung), das Feld des Symbols genau mittig in
+ // "box" gesetzt, nicht auf die Grundlinie eines Textes (Globale Richtlinien › Symbolgröße und Lage)
+ public static void DrawGlyph(Graphics g,string glyph,Color color,RectangleF box) {
+  if(IconFont==null||String.IsNullOrEmpty(glyph))return;
+  var family=IconFont.FontFamily;
+  float size=16f*S,em=family.GetEmHeight(FontStyle.Regular),ascent=family.GetCellAscent(FontStyle.Regular);
+  float x=box.X+(box.Width-size)/2f,top=box.Y+(box.Height-size)/2f;
+  // Oberkante des Symbolfelds = Grundlinie - Schriftgröße; Grundlinie = Zeilenanfang + Oberlänge
+  float y=top-(ascent-em)/em*size;
+  var mode=g.SmoothingMode;
+  g.SmoothingMode=SmoothingMode.AntiAlias;
+  using(var path=new GraphicsPath())
+  using(var brush=new SolidBrush(color)) {
+   path.AddString(glyph,family,(int)FontStyle.Regular,size,new PointF(x,y),StringFormat.GenericTypographic);
+   g.FillPath(brush,path);
+  }
+  g.SmoothingMode=mode;
  }
  static Font Pick(string[] names,float size) {
   foreach(string name in names) {
@@ -235,7 +255,10 @@ public static class Ui {
 public enum ButtonKind {Primary,Secondary,Ghost}
 
 public class ModernButton:Button {
- bool hover,down;
+ // Maße nach Globale Richtlinien › Knopfgröße und Aussehen (ab 1.81): 36 hoch, mindestens 120 breit,
+ // 16 Rand je Seite, Ecken 4, Symbol 16 × 16 mit 8 Abstand zum Text, beides zusammen mittig;
+ // in Kartenzeilen (RowSize) 32 hoch, mindestens 96 breit, 12 Rand, Text 10 pt
+ bool hover,down,rowSize;
  readonly ButtonKind kind;
  readonly string glyph;
  public ModernButton(string text,ButtonKind kind,string glyph) {
@@ -243,16 +266,29 @@ public class ModernButton:Button {
   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
   FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;Cursor=Cursors.Hand;
   Font=kind==ButtonKind.Ghost?Ui.UiFont:Ui.UiSemibold;
-  Height=Ui.Px(38);Margin=new Padding(0,0,Ui.Px(8),0);
+  Height=Ui.Px(36);Margin=new Padding(0,0,Ui.Px(10),0);
   Text=text;UpdateWidth();
  }
+ // Knopf in einer Kartenzeile (z. B. "Jetzt prüfen", "Wiederherstellen")
+ public bool RowSize {
+  get {return rowSize;}
+  set {rowSize=value;Font=kind==ButtonKind.Ghost?Ui.UiFont:value?Ui.RowButtonFont:Ui.UiSemibold;Height=Ui.Px(value?32:36);UpdateWidth();Invalidate();}
+ }
+ // Knopfpaare gleich breit (bei längerem Text beide so breit wie der breiteste)
+ public static void SameWidth(params ModernButton[] buttons) {
+  int w=0;
+  foreach(var b in buttons)w=Math.Max(w,b.Width);
+  foreach(var b in buttons)b.Width=w;
+ }
  bool HasGlyph{get{return Ui.IconFont!=null&&!String.IsNullOrEmpty(glyph);}}
+ int Pad{get{return Ui.Px(kind==ButtonKind.Ghost?10:rowSize?12:16);}}
+ int MinWidth{get{return kind==ButtonKind.Ghost?0:Ui.Px(rowSize?96:120);}}
  void UpdateWidth() {
   if(Font==null)return;
   if(String.IsNullOrEmpty(Text)){Width=Height;return;}
-  int width=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine).Width+Ui.Px(28);
-  if(HasGlyph)width+=Ui.Px(26);
-  Width=width;
+  int width=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width+2*Pad;
+  if(HasGlyph)width+=Ui.Px(16)+Ui.Px(8);
+  Width=Math.Max(width,MinWidth);
  }
  protected override void OnTextChanged(EventArgs e){base.OnTextChanged(e);UpdateWidth();Invalidate();}
  protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);if(String.IsNullOrEmpty(Text)&&Width!=Height)Width=Height;}
@@ -290,15 +326,17 @@ public class ModernButton:Button {
   }
   var flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.VerticalCenter;
   if(String.IsNullOrEmpty(Text)) {
-   if(HasGlyph)TextRenderer.DrawText(g,glyph,Ui.IconFont,new Rectangle(0,0,Width,Height),fore,flags|TextFormatFlags.HorizontalCenter);
+   if(HasGlyph)Ui.DrawGlyph(g,glyph,fore,new RectangleF(0,0,Width,Height));
    return;
   }
+  // Symbol (16 × 16) und Text zusammen waagerecht mittig, beide senkrecht auf der Knopfmitte
   int textWidth=TextRenderer.MeasureText(Text,Font,Size.Empty,flags).Width;
-  int total=textWidth+(HasGlyph?Ui.Px(26):0);
+  int icon=Ui.Px(16),gap=Ui.Px(8);
+  int total=textWidth+(HasGlyph?icon+gap:0);
   int x=(Width-total)/2;
   if(HasGlyph) {
-   TextRenderer.DrawText(g,glyph,Ui.IconFont,new Rectangle(x,0,Ui.Px(18),Height),fore,flags|TextFormatFlags.HorizontalCenter);
-   x+=Ui.Px(26);
+   Ui.DrawGlyph(g,glyph,fore,new RectangleF(x,0,icon,Height));
+   x+=icon+gap;
   }
   TextRenderer.DrawText(g,Text,Font,new Rectangle(x,0,textWidth+Ui.Px(4),Height),fore,flags|TextFormatFlags.Left);
  }

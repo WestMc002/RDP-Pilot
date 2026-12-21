@@ -68,7 +68,7 @@ public class SettingsPage:Panel {
   var window=NewCard(L.T("Fenster"));
   position=new ToggleSwitch{BackColor=Ui.Surface,Checked=!demo&&UpdateSettings.WindowRememberPosition};
   AddRow(window,L.T("Fensterposition merken"),L.T("Aus: Das Fenster öffnet mittig auf dem Bildschirm, auf dem es zuletzt war. Ein: Es öffnet genau dort, wo es zuletzt war."),position,true);
-  var reset=new ModernButton(L.T("Wiederherstellen"),ButtonKind.Secondary,null){Height=Ui.Px(32),Margin=Padding.Empty};
+  var reset=new ModernButton(L.T("Wiederherstellen"),ButtonKind.Secondary,"\uE7A7"){RowSize=true,Margin=Padding.Empty};
   reset.Click+=(s,e)=>{if(ResetSize!=null)ResetSize();};
   AddRow(window,L.T("Standardgröße"),L.T("Setzt das Fenster auf die Standardgröße zurück, mittig auf dem aktuellen Bildschirm."),reset,false);
 
@@ -84,7 +84,8 @@ public class SettingsPage:Panel {
 
   // ---------- Knöpfe: "Abbrechen" links, "Speichern" ganz rechts ----------
   cancel=new ModernButton(L.T("Abbrechen"),ButtonKind.Secondary,null){Margin=Padding.Empty};
-  save=new ModernButton(L.T("Speichern"),ButtonKind.Primary,null){Margin=Padding.Empty};
+  save=new ModernButton(L.T("Speichern"),ButtonKind.Primary,"\uE74E"){Margin=Padding.Empty};
+  ModernButton.SameWidth(cancel,save);
   cancel.Click+=(s,e)=>Cancel();
   save.Click+=(s,e)=>Save();
   Controls.Add(cancel);Controls.Add(save);
