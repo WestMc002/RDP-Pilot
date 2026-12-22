@@ -5,7 +5,6 @@
 
 using System;
 using System.IO;
-using System.Text;
 
 namespace RDPilot {
 
@@ -25,20 +24,12 @@ static class Log {
   if(Demo.Active)return;
   try {
    lock(Gate) {
-    Directory.CreateDirectory(Folder);
-    string path=FilePath;
-    // Rotation ohne Einlesen: ab 256 KB wird Fehler.log zu Fehler.alt.log (ältere Fassung wird ersetzt)
-    try {
-     var fi=new FileInfo(path);
-     if(fi.Exists&&fi.Length>MaxBytes) {
-      string old=Path.Combine(Folder,"Fehler.alt.log");
-      if(File.Exists(old))File.Replace(path,old,null);
-      else File.Move(path,old);
-     }
-    } catch {}
     string line=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"  "+AppInfo.Version+"  "+area+": "+
      (text??"").Replace("\r\n"," | ").Replace('\n',' ').Replace('\r',' ');
-    File.AppendAllText(path,line+Environment.NewLine,new UTF8Encoding(false));
+    // Ab 256 KB wird Fehler.log vorher zu Fehler.alt.log; geschrieben wird nur in die echte Datei, nie über eine
+    // Verknüpfung oder einen Hardlink (der Ordner gehört dem Benutzer, RDP Pilot kann als Administrator laufen). Fehlt der
+    // Ordner, legt SafeFile ihn an.
+    SafeFile.Append(FilePath,line+Environment.NewLine,MaxBytes,"Fehler.alt.log");
    }
   } catch {}
  }

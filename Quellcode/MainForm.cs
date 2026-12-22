@@ -120,6 +120,11 @@ public class MainForm:Form {
  InfoKind plainKind=InfoKind.Info;
  bool fadeToPlain;
  System.Windows.Forms.Timer successTimer;
+ // Meldung zu einer nicht lesbaren Verbindung aus einem anderen Ordner: dazu der Knopf "Aus Liste entfernen"
+ string unreadableText;
+ // Verbindungen aus anderen Ordnern, die sich nicht merken ließen (Einstellungen nicht gespeichert), und der Grund
+ readonly List<string> notRemembered=new List<string>();
+ string rememberProblem;
  FaintLink ids;
  // Ordner und Bildschirme werden überwacht; Änderungen kurz sammeln, dann neu einlesen
  FileSystemWatcher watcher;
@@ -204,6 +209,14 @@ public class MainForm:Form {
   actions.Resize+=alignRestore;restore.SizeChanged+=alignRestore;
 
   info.Dock=DockStyle.Fill;info.Margin=new Padding(0,0,0,Ui.Px(10)); // Fußzeile: Abstand Hinweis → Text = Text → Fensterrand (unten 11, weil die Schrift in ihrer Zeile ca. 1 tiefer sitzt)
+
+  // Verbindung aus einem anderen Ordner aus der Liste nehmen: Rechtsklick auf das Auswahlfeld, bei einer nicht
+  // lesbaren Datei auch über den Knopf in der Meldung
+  info.Action=new ModernButton(L.T("Aus Liste entfernen"),ButtonKind.Secondary,"\uE74D");
+  info.Action.Click+=(s,e)=>RemoveFromList();
+  select.ContextText=L.T("Aus Liste entfernen");select.ContextGlyph="\uE74D";
+  select.ContextEnabled=()=>{string p=CurrentPath();return p!=null&&!InFolder(p);};
+  select.ContextClick+=(s,e)=>RemoveFromList();
 
   footer=new FooterPanel{Dock=DockStyle.Fill,Margin=new Padding(0)};
   footer.Text="© "+DateTime.Now.Year+" · "+AppInfo.FullName;
@@ -307,6 +320,7 @@ public class MainForm:Form {
    var files=e.Data.GetData(DataFormats.FileDrop) as string[];
    if(files==null)return;
    foreach(string f in files)if(f.EndsWith(".rdp",StringComparison.OrdinalIgnoreCase))AddPath(f,true);
+   ReportNotRemembered();
   };
 
   // Hilfetexte bei Mouseover
@@ -552,7 +566,8 @@ public class MainForm:Form {
    }
    RdpLaunch.Start(fresh,modify);
    return true;
-  } catch(Exception ex){Status(L.F("Verbinden nicht möglich: {0}",L.Message(ex)),InfoKind.Error);return false;}
+  } catch(RdpFile.NeedsNormalRightsException) {OfferNormalRestart();return false;}
+  catch(Exception ex){Status(L.F("Verbinden nicht möglich: {0}",L.Message(ex)),InfoKind.Error);return false;}
  }
 
 
@@ -580,6 +595,7 @@ public class MainForm:Form {
  void Status(string text,InfoKind kind){Status(text,kind,false);}
  void Status(string text,InfoKind kind,bool plain) {
   info.SetMessage(text,kind);
+  UpdateInfoAction();
   if(successTimer!=null)successTimer.Stop();
   if(kind!=InfoKind.Success){plainText=text;plainKind=kind;return;}
   fadeToPlain=plain;
@@ -589,12 +605,14 @@ public class MainForm:Form {
     successTimer.Stop();
     if(IsDisposed||info.Kind!=InfoKind.Success)return;
     if(!fadeToPlain&&current!=null&&map.Selection.Count>0)Status(CurrentStateText(),InfoKind.Info);
-    else info.SetMessage(plainText,plainKind);
+    else {info.SetMessage(plainText,plainKind);UpdateInfoAction();}
    };
    Disposed+=(s,e)=>successTimer.Dispose();
   }
   successTimer.Start();
  }
+
+ void UpdateInfoAction(){info.Action.Visible=unreadableText!=null&&info.Kind==InfoKind.Error&&info.Text==unreadableText;}
 
  // "„<Verbindung>“ startet derzeit auf Monitor …" für die gewählte Verbindung (Auswahl auf der Karte = Datei)
  string CurrentStateText() {
@@ -606,7 +624,7 @@ public class MainForm:Form {
  // Automatisch still kurz nach dem Start, höchstens alle 20 Stunden; nicht bei Vorschaubildern und Screenshots
  protected override void OnShown(EventArgs e) {
   base.OnShown(e);
-  if(live){StartWatching();RdpLaunch.CleanTemp(TimeSpan.FromMinutes(10));}
+  if(live){StartWatching();RdpLaunch.CleanTemp(TimeSpan.FromMinutes(10));ReportNotRemembered();}
   if(UpdateCheck.Disabled||Demo.Active)return;
   UpdateSettings.Load();
   autoUpdateRetry.Tick+=(s,a)=>{autoUpdateRetry.Stop();TryAutoUpdate();};
@@ -925,6 +943,7 @@ public class MainForm:Form {
    autoInstallBefore=UpdateSettings.AutoInstall;
    ShowSavedBriefly();
   };
+  page.SaveFailed=problem=>MessageBox.Show(this,L.F("Die Einstellungen konnten nicht gespeichert werden:\n{0}",L.Shown(problem)),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
   page.Back=HideSettings;
   page.LanguageChanged=()=>ReopenInLanguage(false);
   settingsPage=page;
@@ -1091,7 +1110,17 @@ public class MainForm:Form {
   // nicht mehr vorhandene Dateien entfernen, Liste begrenzen
   UpdateSettings.Files.RemoveAll(f=>{bool missing;return RdpFile.SafeToTouch(f,out missing)&&missing;}); // Netzwerk und Umleitungen nicht prüfen
   while(UpdateSettings.Files.Count>UpdateSettings.MaxFiles)UpdateSettings.Files.RemoveAt(0);
-  UpdateSettings.Save();
+  string problem=UpdateSettings.Save();
+  if(problem!=null){notRemembered.Add(full);rememberProblem=problem;}
+ }
+
+ // Nach dem Hinzufügen melden, was sich nicht merken ließ (einmal je Datei). Hat ein späteres Speichern geklappt
+ // (z. B. beim Merken der zuletzt gewählten Verbindung), steht die Datei doch in den Einstellungen.
+ void ReportNotRemembered() {
+  var names=notRemembered.Where(f=>!UpdateSettings.IsRemembered(f)).Select(f=>Path.GetFileNameWithoutExtension(f)).ToArray();
+  notRemembered.Clear();
+  if(names.Length==0)return;
+  MessageBox.Show(this,L.F("Nur bis zum Beenden von RDP Pilot in der Liste, weil sich die Einstellungen nicht speichern ließen:\n{0}\n\nGrund: {1}",String.Join("\n",names),L.Shown(rememberProblem)),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
  }
 
  // Zuletzt gewählte Verbindung merken
@@ -1101,6 +1130,39 @@ public class MainForm:Form {
   if(String.Equals(UpdateSettings.LastFile,full,StringComparison.OrdinalIgnoreCase))return;
   UpdateSettings.LastFile=full;
   UpdateSettings.Save();
+ }
+
+ // Gewählte Verbindung aus einem anderen Ordner aus der Liste nehmen. Entfernt nur den gemerkten Eintrag, die
+ // .rdp-Datei wird nicht angefasst (auch nicht gesucht). Verbindungen im Programmordner stehen immer in der Liste.
+ void RemoveFromList() {
+  int index=select.SelectedIndex;
+  string path=CurrentPath();
+  if(path==null||InFolder(path))return;
+  if(live) {
+   UpdateSettings.Load();
+   bool wasLast=String.Equals(UpdateSettings.LastFile,path,StringComparison.OrdinalIgnoreCase);
+   UpdateSettings.Files.RemoveAll(f=>String.Equals(f,path,StringComparison.OrdinalIgnoreCase));
+   if(wasLast)UpdateSettings.LastFile=null;
+   bool saved=UpdateSettings.IsRemembered(path);
+   string problem=UpdateSettings.Save();
+   if(problem!=null&&saved) { // nur für diesen Lauf in der Liste: lässt sich immer entfernen
+    // nicht gespeichert: Eintrag bleibt gemerkt und in der Liste
+    if(!UpdateSettings.Files.Contains(path,StringComparer.OrdinalIgnoreCase))UpdateSettings.Files.Add(path);
+    if(wasLast)UpdateSettings.LastFile=path;
+    MessageBox.Show(this,L.F("Die Einstellungen konnten nicht gespeichert werden:\n{0}",L.Shown(problem)),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+    return;
+   }
+  }
+  paths.RemoveAt(index);select.RemoveAt(index);
+  // wie beim Neuladen: von selbst nur eine lokale Verbindung ohne Umleitung auswählen
+  int first=paths.FindIndex(p=>{bool missing;return RdpFile.SafeToTouch(p,out missing)&&!missing;});
+  if(first>=0)select.SelectedIndex=first;
+  else {
+   LoadCurrent();
+   Status(L.T("Bitte eine Verbindung auswählen."),InfoKind.Info);
+  }
+  UpdateCount();
+  Status(L.F("„{0}“ aus der Liste entfernt. Die Datei selbst wurde nicht gelöscht.",Path.GetFileNameWithoutExtension(path)),InfoKind.Success,true);
  }
 
  void ReloadList(string keep){ReloadList(keep,false);}
@@ -1154,14 +1216,15 @@ public class MainForm:Form {
    dialog.Filter=L.T("Remotedesktop-Verbindungen (*.rdp)|*.rdp");
    string cur=CurrentPath();
    dialog.InitialDirectory=cur!=null?Path.GetDirectoryName(cur):folder;
-   if(dialog.ShowDialog(this)==DialogResult.OK)AddPath(dialog.FileName,true);
+   if(dialog.ShowDialog(this)==DialogResult.OK){AddPath(dialog.FileName,true);ReportNotRemembered();}
   }
  }
 
  void LoadCurrent() {
   string path=CurrentPath();
   RememberLast(path);
-  current=null;
+  current=null;unreadableText=null;
+  tips.SetToolTip(select,path!=null&&!InFolder(path)?L.T("Rechtsklick: Verbindung aus der Liste entfernen.\nDie Datei selbst bleibt erhalten."):null);
   if(path!=null) {
    try {
     current=RdpFile.Load(path);
@@ -1170,7 +1233,9 @@ public class MainForm:Form {
     map.SetSelection(current.CurrentMonitors(monitors),current.CurrentMain(monitors));
     Status(CurrentStateText(),InfoKind.Info);
    } catch(Exception ex) {
-    Status(L.F("Datei konnte nicht gelesen werden: {0}",L.Message(ex)),InfoKind.Error);
+    string text=L.F("Datei konnte nicht gelesen werden: {0}",L.Message(ex));
+    if(!InFolder(path))unreadableText=text;
+    Status(text,InfoKind.Error);
    }
   } else {
    map.SetSelection(monitors.Where(m=>m.Primary));
@@ -1226,11 +1291,13 @@ public class MainForm:Form {
     fresh.ApplyMonitors(sel,resolution.Checked,map.MainMonitor);
     backupCreated=fresh.Save(backupCheck.Checked);
     current=fresh;
-   } catch(Exception ex) {
+   } catch(RdpFile.NeedsNormalRightsException) {OfferNormalRestart();return;}
+   catch(Exception ex) {
     Status(L.F("Fehler beim Speichern: {0}",L.Message(ex)),InfoKind.Error);
     return;
    }
-  } catch(Exception ex) {
+  } catch(RdpFile.NeedsNormalRightsException) {OfferNormalRestart();return;}
+  catch(Exception ex) {
    Status(L.F("Fehler beim Speichern: {0}",L.Message(ex)),InfoKind.Error);
    return;
   }
@@ -1243,6 +1310,17 @@ public class MainForm:Form {
   if(andConnect) {
    if(LaunchChecked(shown,null))Close();
   }
+ }
+
+ // Mit Administratorrechten wird nicht ins Netzwerk oder in umgeleitete Ordner geschrieben (Rdp.cs, WriteReplace):
+ // Neustart mit normalen Rechten anbieten, dieselbe Verbindung ist dann wieder ausgewählt
+ void OfferNormalRestart() {
+  Status(L.T(RdpFile.NeedsNormalRightsText),InfoKind.Error);
+  if(!UpdateCheck.CanStartNormally)return;
+  var answer=MessageBox.Show(this,L.T("RDP Pilot läuft mit Administratorrechten und schreibt deshalb nicht in Ordner, die im Netzwerk liegen oder umgeleitet sind. Es wurde nichts geändert.\n\nRDP Pilot jetzt mit normalen Rechten neu starten? Die Monitore danach bitte noch einmal auswählen und speichern."),AppInfo.FullName,MessageBoxButtons.YesNo,MessageBoxIcon.Question);
+  if(answer!=DialogResult.Yes)return;
+  if(UpdateCheck.StartNormally(CurrentPath()))Close();
+  else Status(L.T("Der Neustart mit normalen Rechten hat nicht geklappt. Bitte RDP Pilot schließen und normal starten."),InfoKind.Error);
  }
 
  void RestoreBackup() {
@@ -1258,7 +1336,8 @@ public class MainForm:Form {
   } catch(RdpFile.ChangedOnDiskException) {
    Status(L.F("Nicht wiederhergestellt – „{0}“ wurde inzwischen von einem anderen Programm geändert. Bitte neu laden (F5).",Path.GetFileName(current.Path)),InfoKind.Warning);
    return;
-  } catch(Exception ex){Status(L.F("Wiederherstellen fehlgeschlagen: {0}",L.Message(ex)),InfoKind.Error);return;}
+  } catch(RdpFile.NeedsNormalRightsException) {OfferNormalRestart();return;}
+  catch(Exception ex){Status(L.F("Wiederherstellen fehlgeschlagen: {0}",L.Message(ex)),InfoKind.Error);return;}
   LoadCurrent();
   Status(L.T("Originaldatei wiederhergestellt."),InfoKind.Success);
  }

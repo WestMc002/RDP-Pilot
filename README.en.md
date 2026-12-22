@@ -63,7 +63,7 @@ The interface is available in **German and English** (follows the Windows displa
 - **Main monitor** (taskbar and start menu of the remote session) chosen by right-click
 - **Identify:** briefly shows each screen's number on the screen itself
 - **Stays up to date:** detects changed screens (docking, undocking) and new or deleted connections in the folder, and warns when a connection is set to screens that are currently not attached
-- **Connection list** with all `.rdp` files from the program folder, including server and user; other files via file dialog or drag & drop (remembered for the next start, the last selection is restored)
+- **Connection list** with all `.rdp` files from the program folder, including server and user; other files via file dialog or drag & drop (remembered for the next start, the last selection is restored; right-click to remove them from the list again)
 - **Optional backup** of the original connection as `.rdp.bak`, restorable with one click
 - **Command line** for shortcuts and scripts
 - **Windows 11 design:** light/dark mode and Windows accent color, help texts on mouse-over

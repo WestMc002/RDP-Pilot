@@ -6,7 +6,7 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 29.10.2026 / 21.12.2026     #
+ECHO #  Datum: 29.10.2026 / 22.12.2026     #
 ECHO #######################################
 ECHO.
 
@@ -130,7 +130,6 @@ IF NOT EXIST "%PAKETDIR%\" MKDIR "%PAKETDIR%"
 powershell -NoProfile -Command "Compress-Archive -LiteralPath '%EXE%','Liesmich.txt','Readme.txt' -DestinationPath '%PAKETDIR%\%PAKETNAME%' -Force"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
 SET "SIGNIEREN=%~dp0..\Globale Signatur\Signieren.ps1"
-IF NOT EXIST "%SIGNIEREN%" SET "SIGNIEREN=%~dp0..\Signatur\Signieren.ps1"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SIGNIEREN%" -Programm "%NAME%" -Version "%SHORTVER%" -Paket "%PAKETDIR%\%PAKETNAME%"
 IF ERRORLEVEL 1 GOTO :ERR_PAKET
 ECHO Release-Paket erstellt und signiert: Release\%PAKETNAME%

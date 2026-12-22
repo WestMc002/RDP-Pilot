@@ -25,6 +25,7 @@ public class SettingsPage:Panel {
  // zurück zur Verbindungsansicht ("Abbrechen" und nach dem Speichern)
  public Action ResetSize;
  public Action Saved;
+ public Action<string> SaveFailed; // Grund; die Seite bleibt offen
  public Action LanguageChanged;
  public Action Back;
 
@@ -214,11 +215,22 @@ public class SettingsPage:Panel {
  public void Save() {
   UpdateSettings.Load();
   L.Language before=L.Current;
+  string oldLanguage=UpdateSettings.Language;
+  bool oldPosition=UpdateSettings.WindowRememberPosition,oldAuto=UpdateSettings.Auto,oldInstall=UpdateSettings.AutoInstall;
   UpdateSettings.Language=SelectedLanguage;
   UpdateSettings.WindowRememberPosition=position.Checked;
   UpdateSettings.Auto=check.Checked;
   UpdateSettings.AutoInstall=check.Checked&&autoInstall.Checked;
-  UpdateSettings.Save();
+  string problem=UpdateSettings.Save();
+  if(problem!=null) {
+   // nicht gespeichert: bisherige Werte behalten, damit "Abbrechen" wirklich alles verwirft
+   UpdateSettings.Language=oldLanguage;
+   UpdateSettings.WindowRememberPosition=oldPosition;
+   UpdateSettings.Auto=oldAuto;
+   UpdateSettings.AutoInstall=oldInstall;
+   if(SaveFailed!=null)SaveFailed(problem);
+   return;
+  }
   L.Set(UpdateSettings.Language);
   baseline=State();
   if(Saved!=null)Saved();

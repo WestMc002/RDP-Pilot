@@ -261,6 +261,8 @@ public class ModernButton:Button {
  bool hover,down,rowSize;
  readonly ButtonKind kind;
  readonly string glyph;
+ // Farbe hinter den runden Ecken, wenn der Knopf nicht direkt auf der Hintergrundfarbe des Elternelements liegt
+ internal Func<Color> Behind;
  public ModernButton(string text,ButtonKind kind,string glyph) {
   this.kind=kind;this.glyph=glyph;
   SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
@@ -286,7 +288,10 @@ public class ModernButton:Button {
  void UpdateWidth() {
   if(Font==null)return;
   if(String.IsNullOrEmpty(Text)){Width=Height;return;}
-  int width=TextRenderer.MeasureText(Text,Font,Size.Empty,TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width+2*Pad;
+  // immer mit Graphics messen: ohne beachtet Windows NoPadding nicht, die Breite wäre zu groß
+  int width;
+  using(var g=Graphics.FromHwnd(IntPtr.Zero))
+   width=TextRenderer.MeasureText(g,Text,Font,new Size(int.MaxValue,int.MaxValue),TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding).Width+2*Pad;
   if(HasGlyph)width+=Ui.Px(16)+Ui.Px(8);
   Width=Math.Max(width,MinWidth);
  }
@@ -299,7 +304,7 @@ public class ModernButton:Button {
  protected override void OnEnabledChanged(EventArgs e){base.OnEnabledChanged(e);hover=false;down=false;Invalidate();}
  protected override void OnPaint(PaintEventArgs e) {
   var g=e.Graphics;
-  Color parent=Parent!=null?Parent.BackColor:Ui.Bg;
+  Color parent=Behind!=null?Behind():Parent!=null?Parent.BackColor:Ui.Bg;
   g.Clear(parent);
   g.SmoothingMode=SmoothingMode.AntiAlias;
   Color fill,border,fore;
@@ -330,7 +335,7 @@ public class ModernButton:Button {
    return;
   }
   // Symbol (16 × 16) und Text zusammen waagerecht mittig, beide senkrecht auf der Knopfmitte
-  int textWidth=TextRenderer.MeasureText(Text,Font,Size.Empty,flags).Width;
+  int textWidth=TextRenderer.MeasureText(g,Text,Font,new Size(int.MaxValue,int.MaxValue),flags).Width;
   int icon=Ui.Px(16),gap=Ui.Px(8);
   int total=textWidth+(HasGlyph?icon+gap:0);
   int x=(Width-total)/2;
@@ -431,6 +436,22 @@ public class InfoBar:Control {
  public event EventHandler ClippedChanged;
  string reported;
  public void SetMessage(string text,InfoKind kind){this.kind=kind;Text=text;Invalidate();}
+ // Knopf rechts in der Zeile (z. B. "Aus Liste entfernen"); nur sichtbar, wenn er zur Meldung passt
+ ModernButton action;
+ internal ModernButton Action {
+  get {return action;}
+  set {
+   action=value;action.Margin=Padding.Empty;action.RowSize=true;action.Visible=false;
+   action.Behind=()=>Fill;
+   action.VisibleChanged+=(s,e)=>Invalidate();
+   Controls.Add(action);
+  }
+ }
+ Color Fill {get {return Ui.Blend(Ui.Bg,KindColor(),0.08f);}}
+ protected override void OnLayout(LayoutEventArgs e) {
+  base.OnLayout(e);
+  if(action!=null)action.Location=new Point(Width-Ui.Px(12)-action.Width,(Height-action.Height)/2);
+ }
  protected override void OnTextChanged(EventArgs e){base.OnTextChanged(e);Invalidate();}
  Color KindColor() {
   switch(kind) {
@@ -455,7 +476,7 @@ public class InfoBar:Control {
   Color color=KindColor();
   var r=new Rectangle(0,0,Width-1,Height-1);
   using(var path=Ui.Round(r,Ui.Px(4)))
-  using(var brush=new SolidBrush(Ui.Blend(Ui.Bg,color,0.08f)))
+  using(var brush=new SolidBrush(Fill))
   using(var pen=new Pen(Ui.Blend(Ui.Bg,color,0.28f))) {g.FillPath(brush,path);g.DrawPath(pen,path);}
   int x=Ui.Px(16);
   if(Ui.IconFont!=null) {
@@ -464,7 +485,8 @@ public class InfoBar:Control {
   }
   // immer einzeilig (Globale Richtlinien › Info- und Statuszeilen, 21.12.2026); zu langer Text mit "…" gekürzt
   var flags=TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.Left;
-  var area=new Rectangle(x,0,Math.Max(10,Width-x-Ui.Px(16)),Height);
+  int right=action!=null&&action.Visible?action.Left-Ui.Px(12):Width-Ui.Px(16);
+  var area=new Rectangle(x,0,Math.Max(10,right-x),Height);
   string text=(Text??"").Replace("\r\n"," ").Replace('\n',' ');
   bool clipped=TextRenderer.MeasureText(g,text,Ui.UiFont,new Size(int.MaxValue,area.Height),flags).Width>area.Width;
   TextRenderer.DrawText(g,text,Ui.UiFont,area,Ui.InfoText,flags|TextFormatFlags.EndEllipsis);
@@ -555,6 +577,34 @@ public class ModernSelect:Control {
  }
  public Item SelectedItem{get{return selected>=0&&selected<Items.Count?Items[selected]:null;}}
  public void Clear(){Items.Clear();selected=-1;Invalidate();}
+ // Eintrag entfernen; danach ist nichts ausgewählt (ohne SelectedIndexChanged)
+ public void RemoveAt(int index){Items.RemoveAt(index);selected=-1;Invalidate();}
+ // Rechtsklick auf das Feld (oder Menütaste, Umschalt+F10): Menü mit einer Aktion für den gewählten Eintrag
+ public string ContextText,ContextGlyph;
+ public Func<bool> ContextEnabled; // null = immer verfügbar
+ public event EventHandler ContextClick;
+ void OpenContextMenu(Point at) {
+  if(ContextText==null||selected<0)return;
+  var font=new Font("Segoe UI",9.5f);
+  var item=new ActionMenuItem(ContextText,ContextGlyph,font){Enabled=ContextEnabled==null||ContextEnabled()};
+  item.Click+=(s,a)=>{if(ContextClick!=null)BeginInvoke(new Action(()=>{if(!IsDisposed)ContextClick(this,EventArgs.Empty);}));};
+  int width=item.GetPreferredSize(Size.Empty).Width;
+  var menu=new ContextMenuStrip{Font=font,Renderer=new SelectRenderer(),ShowImageMargin=false,ShowCheckMargin=false,Padding=new Padding(Ui.Px(4)),BackColor=Ui.Surface};
+  if(Native.IsWindows11) {
+   menu.DropShadowEnabled=false;
+   menu.HandleCreated+=(s,a)=>Native.RoundCorners(menu.Handle);
+  }
+  menu.Items.Add(new MenuSpacer(width));
+  menu.Items.Add(item);
+  menu.Items.Add(new MenuSpacer(width));
+  menu.Closed+=(s,a)=>BeginInvoke(new Action(()=>{menu.Dispose();font.Dispose();}));
+  // rechts unterhalb der Maus, am Rand nach links bzw. oben; immer auf dem Bildschirm der Klickstelle
+  menu.PerformLayout();
+  var size=menu.GetPreferredSize(Size.Empty);
+  var area=Screen.FromPoint(at).WorkingArea;
+  int x=at.X+size.Width>area.Right?at.X-size.Width:at.X,y=at.Y+size.Height>area.Bottom?at.Y-size.Height:at.Y;
+  menu.Show(new Point(Math.Max(area.Left,x),Math.Max(area.Top,y)),ToolStripDropDownDirection.BelowRight);
+ }
  protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hover=true;Invalidate();}
  protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=false;Invalidate();}
  protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
@@ -566,13 +616,14 @@ public class ModernSelect:Control {
  protected override void OnKeyDown(KeyEventArgs e) {
   base.OnKeyDown(e);
   if(Items.Count==0)return;
-  if(e.KeyCode==Keys.Down)SelectedIndex=Math.Min(Items.Count-1,selected+1);
+  if(e.KeyCode==Keys.Apps||(e.Shift&&e.KeyCode==Keys.F10))OpenContextMenu(PointToScreen(new Point(Ui.Px(14),Height)));
+  else if(e.KeyCode==Keys.Down)SelectedIndex=Math.Min(Items.Count-1,selected+1);
   else if(e.KeyCode==Keys.Up)SelectedIndex=Math.Max(0,selected-1);
   else if(e.KeyCode==Keys.Space||e.KeyCode==Keys.F4||(e.Alt&&e.KeyCode==Keys.Down))OpenMenu();
   else return;
   e.Handled=true;
  }
- protected override void OnMouseClick(MouseEventArgs e){base.OnMouseClick(e);if(e.Button==MouseButtons.Left&&Enabled){Focus();OpenMenu();}}
+ protected override void OnMouseClick(MouseEventArgs e){base.OnMouseClick(e);if(e.Button==MouseButtons.Left&&Enabled){Focus();OpenMenu();}else if(e.Button==MouseButtons.Right&&Enabled){Focus();OpenContextMenu(PointToScreen(e.Location));}}
  // Für die Demo-Screenshots: Liste aufklappen und das Menü zurückgeben
  internal ContextMenuStrip OpenMenuForDemo(){return OpenMenu();}
  // Für die Demo-Screenshots: Auswahlfeld im aufgeklappten Zustand zeichnen, ohne Menü
@@ -672,6 +723,20 @@ public class ModernSelect:Control {
   public override Size GetPreferredSize(Size constrainingSize){return new Size(itemWidth,Ui.Px(40));}
  }
 
+ // Aktion mit Symbol (Maße nach Globale Richtlinien › Tray-/Kontextmenüs: Zeile "Ag" + 8, Symbolspalte 36, Text 8 dahinter)
+ class ActionMenuItem:ToolStripMenuItem {
+  public readonly string Glyph;
+  readonly Size size;
+  public ActionMenuItem(string text,string glyph,Font font):base(text) {
+   Glyph=glyph;Font=font;
+   using(var g=Graphics.FromHwnd(IntPtr.Zero)) {
+    int w=TextRenderer.MeasureText(g,text,font,new Size(int.MaxValue,int.MaxValue),TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding).Width;
+    size=new Size(Ui.Px(36)+Ui.Px(8)+w+Ui.Px(16),TextRenderer.MeasureText(g,"Ag",font).Height+Ui.Px(8));
+   }
+  }
+  public override Size GetPreferredSize(Size constrainingSize){return size;}
+ }
+
  // Unsichtbare Leerzeile über dem ersten und unter dem letzten Menüeintrag; nicht anwählbar.
  // Ab 1.73 4 × Skalierung (globale Vorgabe vom 10.12.2026 für Menüs ohne Kopf, Entscheidung des Nutzers; 1.72: 3,
  // bis 1.71: 6). Oben ebenfalls 4, weil Windows hier auch Padding.Top nicht anwendet; so bleibt die Luft oben und
@@ -694,6 +759,12 @@ public class ModernSelect:Control {
    var item=e.Item as SelectMenuItem;
    var g=e.Graphics;
    g.SmoothingMode=SmoothingMode.AntiAlias;
+   if(e.Item is ActionMenuItem) {
+    if(!e.Item.Selected||!e.Item.Enabled)return;
+    using(var path=Ui.Round(new Rectangle(Ui.Px(4),Ui.Px(1),e.Item.Width-Ui.Px(8),e.Item.Height-2*Ui.Px(1)),Ui.Px(4)))
+    using(var brush=new SolidBrush(Ui.SurfaceHover)) g.FillPath(brush,path);
+    return;
+   }
    var r=new Rectangle(Ui.Px(2),1,e.Item.Width-Ui.Px(4),e.Item.Height-2);
    Color fill=e.Item.Selected?Ui.SurfaceHover:Ui.Surface;
    if(item!=null&&item.IsSelected)fill=Ui.Blend(Ui.Surface,Ui.Accent,e.Item.Selected?0.2f:0.12f);
@@ -704,6 +775,14 @@ public class ModernSelect:Control {
    }
   }
   protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+   var action=e.Item as ActionMenuItem;
+   if(action!=null) {
+    Color fore=action.Enabled?Ui.TextColor:Ui.Blend(Ui.Muted,Ui.Surface,0.4f);
+    Ui.DrawGlyph(e.Graphics,action.Glyph,fore,new RectangleF(0,0,Ui.Px(36),action.Height));
+    int left=Ui.Px(36)+Ui.Px(8);
+    TextRenderer.DrawText(e.Graphics,action.Text,action.Font,new Rectangle(left,0,action.Width-left,action.Height),fore,TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.VerticalCenter);
+    return;
+   }
    var item=e.Item as SelectMenuItem;
    if(item==null){base.OnRenderItemText(e);return;}
    var flags=TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter;

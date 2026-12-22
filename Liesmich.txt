@@ -31,7 +31,9 @@ Verbindung oben auswählen, Monitore in der Karte anklicken (mehrere möglich),
 dann "Speichern & verbinden" oder "Speichern".
 Weitere Dateien über "Andere Datei …" oder per Drag & Drop aufs Fenster. Sie werden
 gemerkt und stehen beim nächsten Start wieder in der Liste; die zuletzt gewählte
-Verbindung ist dann gleich ausgewählt.
+Verbindung ist dann gleich ausgewählt. Rechtsklick auf das Auswahlfeld > "Aus Liste
+entfernen" nimmt eine solche Verbindung wieder heraus; die Datei selbst bleibt
+erhalten. Lässt sie sich nicht lesen, steht der Knopf auch in der Meldung.
 Neue oder gelöschte .rdp-Dateien im Ordner erscheinen von selbst in der Liste;
 F5 liest Ordner und Bildschirme von Hand neu ein.
 "Identifizieren" blendet auf jedem Bildschirm kurz groß seine Nummer ein.
@@ -138,6 +140,20 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.85  Einstellungen, Fehlerprotokoll und (mit Administratorrechten) RDP-Dateien werden
+      so geschrieben, dass kein anderes Programm die Datei dabei austauschen oder
+      auf eine andere Datei umlenken kann. Läuft RDP Pilot mit Administratorrechten,
+      speichert es Verbindungen im Netzwerk oder in umgeleiteten Ordnern (auch
+      OneDrive) nicht mehr, sondern bietet einen Neustart mit normalen Rechten an.
+      Lassen sich die Einstellungen nicht speichern, erscheint eine Meldung mit dem
+      Grund, auch wenn sich RDP Pilot eine hinzugefügte Verbindung nicht merken kann.
+      Text und Symbol sitzen in den Knöpfen genau mittig.
+      Updates auf Systemen, auf denen RDP Pilot immer mit Administratorrechten
+      läuft (z. B. Windows Server), werden in einem geschützten Ordner statt im
+      Temp-Ordner vorbereitet.
+      Verbindungen aus anderen Ordnern lassen sich aus der Liste entfernen:
+      Rechtsklick auf das Auswahlfeld oder, wenn die Datei nicht lesbar ist, über den
+      Knopf in der Meldung. Die Datei selbst wird nicht gelöscht.
 1.82  Symbole nach der gemeinsamen Liste: "Release-Seite" mit Globus, "Später" in der
       Hinweisleiste mit Uhr, "Andere Datei …" mit Ordner.
       Ändert sich der Programmordner, liest RDP Pilot eine gewählte Verbindung im

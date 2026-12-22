@@ -31,7 +31,9 @@ Choose a connection at the top, click the monitors in the map (several are
 possible), then "Save & connect" or "Save".
 Add more files via "Other file …" or by drag and drop onto the window. They are
 remembered and appear in the list again on the next start; the connection chosen
-last is then selected right away.
+last is then selected right away. Right-click the selection field > "Remove from
+list" takes such a connection out again; the file itself is kept. If it cannot be
+read, the button is also shown in the message.
 New or deleted .rdp files in the folder appear in the list by themselves;
 F5 reloads the folder and the displays manually.
 "Identify" briefly shows a large number on each display.

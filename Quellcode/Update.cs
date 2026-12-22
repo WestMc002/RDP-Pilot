@@ -70,8 +70,7 @@ static class UpdateSettings {
    foreach(string dir in Directory.GetDirectories(root,"* "+AppInfo.Product)) {
     string old=Path.Combine(dir,"Einstellungen.ini");
     if(!File.Exists(old))continue;
-    Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
-    File.Copy(old,FilePath);
+    WriteAtomic(FilePath,String.Join("\r\n",UpdateCheck.ReadLinesLimited(old,MaxBytes))+"\r\n");
     return;
    }
   } catch {}
@@ -93,19 +92,19 @@ static class UpdateSettings {
  // normale) teilen sich die Datei. Deshalb unter einer gemeinsamen Sperre den aktuellen Stand der Datei neu einlesen
  // und nur die Gruppen übernehmen, die diese Instanz seit dem Einlesen bzw. letzten Speichern selbst geändert hat;
  // alle anderen Werte kommen aus der Datei (auch in diese Instanz). Die neue Datei wird erst vollständig in eine
- // Hilfsdatei im selben Ordner geschrieben und ersetzt die alte dann in einem Schritt (File.Replace bzw. File.Move).
+ // Hilfsdatei im selben Ordner geschrieben und ersetzt die alte dann in einem Schritt (SafeFile).
  // Bis 1.68 schrieb jede Instanz ihren ganzen Stand direkt mit File.WriteAllText.
- public static void Save() {
+ // Rückgabe: null = gespeichert, sonst der Grund (steht auch im Fehlerprotokoll)
+ public static string Save() {
   Mutex mutex=null;
   bool owned=false;
   try {
-   Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
    mutex=SettingsMutex();
    try {owned=mutex.WaitOne(5000);}
    catch(AbandonedMutexException) {owned=true;}
    if(!owned) {
     Log.Write("Einstellungen","Nicht gespeichert – die Einstellungsdatei war 5 Sekunden lang von einer anderen Instanz belegt.");
-    return;
+    return "Die Einstellungsdatei ist von einem anderen RDP-Pilot-Fenster belegt.";
    }
    var mine=Capture();
    var mineFiles=new List<string>(Files);
@@ -134,7 +133,7 @@ static class UpdateSettings {
      Reset();
      Parse(JoinGroups(mine).Split(new[]{"\r\n"},StringSplitOptions.RemoveEmptyEntries));
      Log.Write("Einstellungen","Nicht gespeichert – die Einstellungsdatei ließ sich vor dem Speichern nicht lesen, sie bleibt unverändert: "+readError.Message);
-     return;
+     return readError.Message;
     }
    }
    var text=new StringBuilder();
@@ -152,8 +151,10 @@ static class UpdateSettings {
    WriteAtomic(FilePath,text.ToString());
    baseline=Capture();
    baselineFiles=new List<string>(Files);
+   return null;
   } catch(Exception ex) {
    try {Log.Write("Einstellungen","Einstellungen nicht gespeichert: "+ex.Message);} catch {}
+   return ex.Message;
   } finally {
    if(mutex!=null) {
     if(owned)try {mutex.ReleaseMutex();} catch {}
@@ -165,6 +166,9 @@ static class UpdateSettings {
  const int MaxBytes=1024*1024;
  static Dictionary<string,string> baseline; // Stand beim Einlesen bzw. letzten Speichern (je Gruppe)
  static List<string> baselineFiles;          // gemerkte Verbindungen zu diesem Stand
+
+ // Steht die Verbindung in der Einstellungsdatei (Stand beim Einlesen bzw. letzten erfolgreichen Speichern)?
+ public static bool IsRemembered(string file){return baselineFiles!=null&&baselineFiles.Contains(file,StringComparer.OrdinalIgnoreCase);}
 
  // Aktuelle Liste aus der Datei (disk) ohne die seit dem Ausgangsstand selbst entfernten und mit den selbst
  // hinzugefügten Verbindungen (mine); Groß-/Kleinschreibung zählt nicht. Bei mehr als MaxFiles fallen die ältesten
@@ -270,23 +274,12 @@ static class UpdateSettings {
   }
  }
 
- // Vollständig in eine Hilfsdatei im selben Ordner schreiben (CreateNew, WriteThrough, Flush auf den Datenträger,
- // Größe prüfen), dann die Zieldatei in einem Schritt ersetzen; bei einem Fehler die Hilfsdatei löschen
+ // Über SafeFile: Hilfsdatei mit Zufallsnamen, exklusiv offen bis zum Umbenennen über denselben Handle.
+ // Beim Schreiben gilt dieselbe Größengrenze wie beim Lesen.
  static void WriteAtomic(string path,string text) {
   byte[] data=new UTF8Encoding(false).GetBytes(text);
-  string tmp=Path.Combine(Path.GetDirectoryName(path),"."+Path.GetFileName(path)+"."+Guid.NewGuid().ToString("N")+".neu");
-  try {
-   using(var fs=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,FileOptions.WriteThrough)) {
-    fs.Write(data,0,data.Length);
-    fs.Flush(true);
-   }
-   if(new FileInfo(tmp).Length!=data.Length)throw new IOException("Hilfsdatei unvollständig geschrieben.");
-   if(File.Exists(path))File.Replace(tmp,path,null);
-   else File.Move(tmp,path);
-  } catch {
-   try {if(File.Exists(tmp))File.Delete(tmp);} catch {}
-   throw;
-  }
+  if(data.Length>MaxBytes)throw new IOException("Einstellungen größer als "+(MaxBytes/1024)+" KB.");
+  SafeFile.WriteBytes(path,data,check:true);
  }
 
  static int Int(string value) {
@@ -318,13 +311,63 @@ static class UpdateCheck {
  public static string LogFile {get {return Path.Combine(Folder,"Update.log");}}
  // Ergebnis ab 1.56: je Installationsziel und Versuch eine eigene Datei; die Versuchskennung (32 Hex-Zeichen) gibt
  // der Neustart mit --nach-update an RDP Pilot weiter
- static string LogFor(string attemptId){return Path.Combine(Folder,"Update-"+TargetId+"-"+attemptId+".log");}
+ static string LogFor(string attemptId){return Path.Combine(BaseFor(attemptId),"Update-"+TargetId+"-"+attemptId+".log");}
  // Startbestätigung für den Neustarthelfer: Prozess-ID des erhöhten Skripts oder "ABBRUCH"
- static string StartFileFor(string attemptId){return Path.Combine(Folder,TargetId+"-"+attemptId+".start");}
+ static string StartFileFor(string attemptId){return Path.Combine(BaseFor(attemptId),TargetId+"-"+attemptId+".start");}
  // Bereitschaft des Neustarthelfers und Freigabe für das erhöhte Skript (je Versuch)
- static string ReadyFileFor(string attemptId){return Path.Combine(Folder,TargetId+"-"+attemptId+".bereit");}
- static string ReleaseFileFor(string attemptId){return Path.Combine(Folder,TargetId+"-"+attemptId+".freigabe");}
- static string AckFileFor(string attemptId){return Path.Combine(Folder,TargetId+"-"+attemptId+".empfangen");}
+ static string ReadyFileFor(string attemptId){return Path.Combine(BaseFor(attemptId),TargetId+"-"+attemptId+".bereit");}
+ static string ReleaseFileFor(string attemptId){return Path.Combine(BaseFor(attemptId),TargetId+"-"+attemptId+".freigabe");}
+ static string AckFileFor(string attemptId){return Path.Combine(BaseFor(attemptId),TargetId+"-"+attemptId+".empfangen");}
+
+ // --- Vorbereitung mit Administratorrechten (ab 1.83, globale Vorgabe vom 22.12.2026, Vorlage WindowGrid) ---
+ // Läuft RDP Pilot selbst mit Administratorrechten (nur AlwaysElevated), schreibt es für ein Update nichts in den
+ // Temp-Ordner: Er kann umgeleitet sein. Paket, Manifest, Skript, Steuerdateien und Ergebnis liegen dann in einem eigenen
+ // Ordner je Versuch direkt unter %ProgramData%, den nur Administratoren und SYSTEM öffnen können. Niemand mit weniger
+ // Rechten kann ihn austauschen, deshalb genügen darin gewöhnliche Pfade.
+ // Der Name darf nicht mit "RDP-Pilot-Update-" beginnen: Solche Ordner räumt das Update-Skript auf.
+ static string PrepPrefix {get {return "RDP-Pilot-Vorbereitung-"+TargetId+"-";}}
+ static string PrepFolder(string attemptId) {
+  return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),PrepPrefix+attemptId);
+ }
+
+ // Ordner für Steuerdateien und Ergebnis eines Versuchs: normal der Temp-Ordner, erhöht der geschützte
+ static string BaseFor(string attemptId){return IsElevated?PrepFolder(attemptId):Folder;}
+
+ // Geschützten Ordner dieses Versuchs anlegen, gleich mit den Rechten; ältere als ein Tag vorher entfernen
+ static string CreatePrepFolder(string attemptId) {
+  string root=Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+  try {
+   foreach(string old in Directory.GetDirectories(root,PrepPrefix+"*"))
+    if(Directory.GetLastWriteTimeUtc(old)<DateTime.UtcNow.AddDays(-1))DeletePrepFolder(old);
+  } catch {}
+  var admins=new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid,null);
+  var system=new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid,null);
+  var security=new System.Security.AccessControl.DirectorySecurity();
+  security.SetAccessRuleProtection(true,false);
+  security.SetOwner(admins);
+  foreach(var sid in new[]{admins,system})
+   security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(sid,System.Security.AccessControl.FileSystemRights.FullControl,
+    System.Security.AccessControl.InheritanceFlags.ContainerInherit|System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+    System.Security.AccessControl.PropagationFlags.None,System.Security.AccessControl.AccessControlType.Allow));
+  string dir=PrepFolder(attemptId);
+  if(Directory.Exists(dir)||File.Exists(dir))throw new IOException(dir);
+  Directory.CreateDirectory(dir,security);
+  if(!IsProtectedFolder(dir))throw new IOException(dir);
+  return dir;
+ }
+
+ // Keine Verknüpfung und Besitzer Administratoren oder SYSTEM? (Unter %ProgramData% darf jeder Ordner anlegen.)
+ static bool IsProtectedFolder(string dir) {
+  if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)return false;
+  var owner=(System.Security.Principal.SecurityIdentifier)Directory.GetAccessControl(dir,System.Security.AccessControl.AccessControlSections.Owner)
+   .GetOwner(typeof(System.Security.Principal.SecurityIdentifier));
+  return owner.IsWellKnown(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid)||owner.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid);
+ }
+
+ static void DeletePrepFolder(string dir) {
+  try {if(Directory.Exists(dir)&&IsProtectedFolder(dir))Directory.Delete(dir,true);} catch {}
+ }
+
  // Startzeit dieser Instanz (UTC-Ticks): Skripte erkennen die alte Instanz an Prozess-ID und Startzeit
  // Startzeit der eigenen Instanz in UTC-Ticks, ab 1.71 über GetProcessTimes wie in den Skripten (Get-PidStartTicks),
  // damit beide Seiten denselben Wert bilden (globale Vorgabe vom 08.12.2026); 0 = nicht lesbar
@@ -702,6 +745,19 @@ static class UpdateCheck {
     return false;
    }
   } catch(Exception ex) {Log.Write("Update",ex);return false;}
+ }
+
+ // Neustart mit normalen Rechten ohne Updateauftrag, z. B. zum Speichern im Netzwerk: nur möglich, wenn die
+ // Windows-Oberfläche nachweislich mit normalen Rechten unter demselben Benutzerkonto läuft
+ public static bool CanStartNormally {get {return ShellRightsNow()==ShellRights.Normal;}}
+ public static bool StartNormally(string rdpFile) {
+  try {
+   if(!CanStartNormally)return false;
+   string exe=Application.ExecutablePath;
+   string args=String.IsNullOrEmpty(rdpFile)?"":"\""+rdpFile+"\"";
+   ShellExecuteAsDesktop(exe,args,Path.GetDirectoryName(exe),10000);
+   return true;
+  } catch(Exception ex) {Log.Write("Neustart",ex);return false;}
  }
 
  // Updateauftrag über eine Named Pipe (ab 1.69, Version und Prüfsumme ab 1.70)
@@ -1117,14 +1173,15 @@ static class UpdateCheck {
   if(blocker!=null)throw new Exception(blocker);
   if(ScriptRunning())throw new Exception(Running);
   PrepareTls();
-  Directory.CreateDirectory(Folder);
+  if(!IsElevated)Directory.CreateDirectory(Folder); // erhöht nie in den Temp-Ordner schreiben
   // Aufräumen nur unter der Sperre des Installationsziels; ist sie belegt, läuft gerade ein Update
   if(!WithTargetLock(CleanupLocked))throw new Exception(Running);
   if(PendingRestore()!=null)throw new Exception(PendingText);
   // eigener Arbeitsordner je Versuch; der Name beginnt mit der Zielkennung, damit die Sperrprüfung nur Ordner
   // dieses Installationsziels betrachtet
   string attemptId=Guid.NewGuid().ToString("N");
-  string attempt=Path.Combine(Folder,TargetId+"-"+attemptId);
+  // (erhöht: Unterordner des geschützten Ordners, weil der Neustarthelfer ihn am Ende löscht, das Ergebnis aber bleibt)
+  string attempt=IsElevated?Path.Combine(CreatePrepFolder(attemptId),"Paket"):Path.Combine(Folder,TargetId+"-"+attemptId);
   Directory.CreateDirectory(attempt);
   string zip=Path.Combine(attempt,AssetName(release.Version));
   // Download begrenzen: höchstens die von GitHub genannte Größe, in jedem Fall höchstens 64 MB
@@ -1157,7 +1214,7 @@ static class UpdateCheck {
   int pid=Process.GetCurrentProcess().Id;
   // Manifest neben das ZIP legen: Das Skript prüft die Signatur selbst und nimmt die Prüfsumme nur daraus
   string manifestFile=Path.Combine(attempt,ManifestName(release.Version));
-  File.WriteAllBytes(manifestFile,release.Manifest);
+  WriteNew(manifestFile,release.Manifest);
   var vars=new StringBuilder();
   vars.Append("$ProcessId = ").Append(pid).Append("\n");
   Var(vars,"Zip",zip);
@@ -1189,7 +1246,7 @@ static class UpdateCheck {
   // Befehlszeile weit unter 32767 Zeichen, auch bei langen Pfaden.
   byte[] body=new UTF8Encoding(false).GetBytes(Compact(InstallScript));
   string scriptFile=Path.Combine(attempt,"Update-Skript.txt");
-  File.WriteAllBytes(scriptFile,body);
+  WriteNew(scriptFile,body);
   string scriptHash;
   using(var h=SHA256.Create())scriptHash=BitConverter.ToString(h.ComputeHash(body)).Replace("-","");
   Var(vars,"ScriptFile",scriptFile);
@@ -1277,14 +1334,25 @@ static class UpdateCheck {
   } catch {return null;}
  }
 
+ // Neue Datei anlegen und schreiben; gibt es sie (oder eine Verknüpfung) schon, ist das ein Fehler
+ static void WriteNew(string path,byte[] data) {
+  using(var fs=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))fs.Write(data,0,data.Length);
+ }
+
+ // Steuerdatei für den Neustarthelfer. Nicht über SafeFile.WriteBytes: Dort ist die Datei unter ihrem endgültigen
+ // Namen noch einen Moment gesperrt, der Helfer liest sie aber nur einmal, sobald sie erscheint. Deshalb Hilfsdatei
+ // mit Zufallsnamen neu anlegen, schließen und dann umbenennen.
  static bool WriteStartFile(string file,string text) {
+  string tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
   try {
-   string tmp=file+".tmp";
-   File.WriteAllText(tmp,text,new UTF8Encoding(false));
-   if(File.Exists(file))File.Delete(file);
-   File.Move(tmp,file);
+   WriteNew(tmp,new UTF8Encoding(false).GetBytes(text));
+   if(File.Exists(file))File.Replace(tmp,file,null);
+   else File.Move(tmp,file);
    return true;
-  } catch {return false;}
+  } catch {
+   try {File.Delete(tmp);} catch {}
+   return false;
+  }
  }
 
  static Process StartRestartHelper(int pid,string attempt,string exe,string work,string attemptId,string startFile,string readyFile,string ackFile,string log) {
@@ -1302,6 +1370,8 @@ static class UpdateCheck {
   Var(r,"ReadyFile",readyFile);
   Var(r,"AckFile",ackFile);
   r.Append("$Tray = $false\n");
+  // erhöht: Add-Type übersetzt über Dateien im Temp-Ordner, dafür den geschützten Ordner nehmen
+  Var(r,"SafeTemp",IsElevated?BaseFor(attemptId):"");
   return Process.Start(PowerShell(r+RestartScript));
  }
 
@@ -1603,10 +1673,11 @@ static class UpdateCheck {
   vars.Append("$Tray = $false\n");
   // Reparatur-Skript als Datei im Temp-Ordner, auf der Befehlszeile nur Lader, Werte und SHA-256 (wie beim Update):
   // Ein Austausch der Datei bleibt wirkungslos, und die Befehlszeile bleibt auch bei langen Pfaden kurz.
-  Directory.CreateDirectory(Folder);
+  // Mit Administratorrechten im geschützten Ordner statt im Temp-Ordner (ab 1.83)
+  if(IsElevated)CreatePrepFolder(attemptId);else Directory.CreateDirectory(Folder);
   byte[] body=new UTF8Encoding(false).GetBytes(Compact(RepairScript));
-  string scriptFile=Path.Combine(Folder,"Reparatur-Skript-"+Guid.NewGuid().ToString("N")+".txt");
-  File.WriteAllBytes(scriptFile,body);
+  string scriptFile=Path.Combine(BaseFor(attemptId),"Reparatur-Skript-"+Guid.NewGuid().ToString("N")+".txt");
+  WriteNew(scriptFile,body);
   string scriptHash;
   using(var h=SHA256.Create())scriptHash=BitConverter.ToString(h.ComputeHash(body)).Replace("-","");
   Var(vars,"ScriptFile",scriptFile);
@@ -1681,14 +1752,18 @@ static class UpdateCheck {
  // Ergebnis genau dieses Versuchs und dieses Installationsziels wird gelesen und danach entfernt.
  public static string LastResult(string attemptId) {
   string file=IsAttemptId(attemptId)?LogFor(attemptId):LogFile;
+  bool prep=IsElevated&&IsAttemptId(attemptId);
   try {
+   // Update von einer Version bis 1.82: Ergebnis noch im Temp-Ordner; erhöht dort nur lesen
+   if(prep&&!File.Exists(file))file=Path.Combine(Folder,Path.GetFileName(file));
    if(!File.Exists(file))return null;
    string text;
    using(var fs=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read)) {
     if(fs.Length>16*1024)text="FEHLER Ergebnis des Updates unlesbar (Update.log zu groß).";
     else text=Encoding.UTF8.GetString(ReadLimited(fs,16*1024)).Trim().TrimStart('\uFEFF');
    }
-   try {File.Delete(file);} catch {}
+   if(!IsElevated)try {File.Delete(file);} catch {}
+   if(prep)DeletePrepFolder(PrepFolder(attemptId));
    return text;
   } catch {return null;}
  }
@@ -1711,7 +1786,12 @@ static class UpdateCheck {
 # alte Instanz an Prozess-ID und Startzeit erkennen (eine wiederverwendete Prozess-ID gilt nicht als alte Instanz)
 # Startzeit eines fremden Prozesses (UTC-Ticks) ueber OpenProcess 0x1000 und GetProcessTimes statt Process.StartTime
 # (ab 1.71, globale Vorgabe vom 08.12.2026); $null = nicht lesbar
+# Mit Administratorrechten nicht noetig (Startzeit ist lesbar) und nicht erlaubt: Add-Type uebersetzt ueber Dateien im
+# Temp-Ordner des Benutzers, die jedes seiner Programme austauschen koennte (ab 1.83). Ausnahme: der Neustarthelfer,
+# solange TEMP auf den geschuetzten Ordner zeigt ($SafeTemp).
 function Get-PidStartTicks([int]$id) {
+  if ($Elevated) { return $null }
+  if ($SafeTemp -and -not $script:pidTimes -and $env:TEMP -ne $SafeTemp) { return $null }
   try {
     if (-not $script:pidTimes) {
       $s = '[DllImport(""kernel32.dll"")] public static extern IntPtr OpenProcess(int a, bool i, int p); [DllImport(""kernel32.dll"")] public static extern bool CloseHandle(IntPtr h); [DllImport(""kernel32.dll"")] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);'
@@ -1729,8 +1809,10 @@ function Get-PidStartTicks([int]$id) {
 function Test-OldInstance {
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if (-not $p) { return $false }
-  if ($ProcessStart -gt 0) { $t = Get-PidStartTicks $ProcessId; if ($t -eq $null) { return $true }; return ($t -eq $ProcessStart) }
-  return $true
+  if ($ProcessStart -le 0) { return $true }
+  $t = Get-PidStartTicks $ProcessId
+  if ($t -ne $null) { return ($t -eq $ProcessStart) }
+  try { return ($p.StartTime.ToUniversalTime().Ticks -eq $ProcessStart) } catch { return $true }
 }
 # Steuerdatei aus dem Temp-Ordner (Startdatei, Bestaetigung, Freigabe): einmal oeffnen und aus demselben Stream
 # hoechstens 257 Bytes lesen; mehr als 256 Bytes oder nicht lesbar = ungueltig ($null)
@@ -2214,7 +2296,12 @@ if (-not $Elevated -and -not $noRestart) {
 # alte Instanz an Prozess-ID und Startzeit erkennen (eine wiederverwendete Prozess-ID gilt nicht als alte Instanz)
 # Startzeit eines fremden Prozesses (UTC-Ticks) ueber OpenProcess 0x1000 und GetProcessTimes statt Process.StartTime
 # (ab 1.71, globale Vorgabe vom 08.12.2026); $null = nicht lesbar
+# Mit Administratorrechten nicht noetig (Startzeit ist lesbar) und nicht erlaubt: Add-Type uebersetzt ueber Dateien im
+# Temp-Ordner des Benutzers, die jedes seiner Programme austauschen koennte (ab 1.83). Ausnahme: der Neustarthelfer,
+# solange TEMP auf den geschuetzten Ordner zeigt ($SafeTemp).
 function Get-PidStartTicks([int]$id) {
+  if ($Elevated) { return $null }
+  if ($SafeTemp -and -not $script:pidTimes -and $env:TEMP -ne $SafeTemp) { return $null }
   try {
     if (-not $script:pidTimes) {
       $s = '[DllImport(""kernel32.dll"")] public static extern IntPtr OpenProcess(int a, bool i, int p); [DllImport(""kernel32.dll"")] public static extern bool CloseHandle(IntPtr h); [DllImport(""kernel32.dll"")] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);'
@@ -2232,8 +2319,10 @@ function Get-PidStartTicks([int]$id) {
 function Test-OldInstance {
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if (-not $p) { return $false }
-  if ($ProcessStart -gt 0) { $t = Get-PidStartTicks $ProcessId; if ($t -eq $null) { return $true }; return ($t -eq $ProcessStart) }
-  return $true
+  if ($ProcessStart -le 0) { return $true }
+  $t = Get-PidStartTicks $ProcessId
+  if ($t -ne $null) { return ($t -eq $ProcessStart) }
+  try { return ($p.StartTime.ToUniversalTime().Ticks -eq $ProcessStart) } catch { return $true }
 }
 # Steuerdatei aus dem Temp-Ordner (Startdatei, Bestaetigung, Freigabe): einmal oeffnen und aus demselben Stream
 # hoechstens 257 Bytes lesen; mehr als 256 Bytes oder nicht lesbar = ungueltig ($null)
@@ -2557,7 +2646,12 @@ if ($Elevated) {
 # alte Instanz an Prozess-ID und Startzeit erkennen (eine wiederverwendete Prozess-ID gilt nicht als alte Instanz)
 # Startzeit eines fremden Prozesses (UTC-Ticks) ueber OpenProcess 0x1000 und GetProcessTimes statt Process.StartTime
 # (ab 1.71, globale Vorgabe vom 08.12.2026); $null = nicht lesbar
+# Mit Administratorrechten nicht noetig (Startzeit ist lesbar) und nicht erlaubt: Add-Type uebersetzt ueber Dateien im
+# Temp-Ordner des Benutzers, die jedes seiner Programme austauschen koennte (ab 1.83). Ausnahme: der Neustarthelfer,
+# solange TEMP auf den geschuetzten Ordner zeigt ($SafeTemp).
 function Get-PidStartTicks([int]$id) {
+  if ($Elevated) { return $null }
+  if ($SafeTemp -and -not $script:pidTimes -and $env:TEMP -ne $SafeTemp) { return $null }
   try {
     if (-not $script:pidTimes) {
       $s = '[DllImport(""kernel32.dll"")] public static extern IntPtr OpenProcess(int a, bool i, int p); [DllImport(""kernel32.dll"")] public static extern bool CloseHandle(IntPtr h); [DllImport(""kernel32.dll"")] public static extern bool GetProcessTimes(IntPtr h, out long c, out long e, out long k, out long u);'
@@ -2575,8 +2669,10 @@ function Get-PidStartTicks([int]$id) {
 function Test-OldInstance {
   $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
   if (-not $p) { return $false }
-  if ($ProcessStart -gt 0) { $t = Get-PidStartTicks $ProcessId; if ($t -eq $null) { return $true }; return ($t -eq $ProcessStart) }
-  return $true
+  if ($ProcessStart -le 0) { return $true }
+  $t = Get-PidStartTicks $ProcessId
+  if ($t -ne $null) { return ($t -eq $ProcessStart) }
+  try { return ($p.StartTime.ToUniversalTime().Ticks -eq $ProcessStart) } catch { return $true }
 }
 # Steuerdatei aus dem Temp-Ordner (Startdatei, Bestaetigung, Freigabe): einmal oeffnen und aus demselben Stream
 # hoechstens 257 Bytes lesen; mehr als 256 Bytes oder nicht lesbar = ungueltig ($null)
@@ -2597,7 +2693,10 @@ function Read-Small([string]$p) {
 # gemeinsame Update.log der aelteren Fassungen wird nicht mehr beschrieben (parallele Versuche ueberschreiben sich nicht).
 function Start-Program([bool]$tray) {
   $modern = $true
-  if ($LegacyFallback) { try { $modern = ([Version][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe).FileVersion) -ge [Version]'1.56' } catch { $modern = $false } }
+  # erhoeht liegt das Ergebnis im geschuetzten Ordner, den erst 1.83 kennt; aeltere Fassungen: hier anzeigen
+  $min = '1.56'
+  if ($SafeTemp) { $min = '1.83' }
+  if ($LegacyFallback) { try { $modern = ([Version][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe).FileVersion) -ge [Version]$min } catch { $modern = $false } }
   if ($modern -and $AttemptId) {
     $a = @('--nach-update', $AttemptId)
     if ($tray) { $a += '/tray' }
@@ -2608,6 +2707,15 @@ function Start-Program([bool]$tray) {
   Show-Result
 }
 $ErrorActionPreference = 'SilentlyContinue'
+# Laeuft der Helfer mit Administratorrechten (keine normalen Rechte auf diesem System), uebersetzt Add-Type im geschuetzten
+# Ordner statt im Temp-Ordner. Beide Typen vor dem Neustart laden, dann die Umgebung zuruecksetzen: RDP Pilot erbt sie.
+$oldTemp = $env:TEMP
+$oldTmp = $env:TMP
+if ($SafeTemp) {
+  $env:TEMP = $SafeTemp
+  $env:TMP = $SafeTemp
+  [void](Get-PidStartTicks $ProcessId)
+}
 # Startbestaetigung abwarten: RDP Pilot schreibt nach dem Start des erhoehten Skripts dessen Prozess-ID in $StartFile
 # (oder ABBRUCH). Endet RDP Pilot ohne Bestaetigung bzw. kommt ABBRUCH, wurde nichts Erhoehtes gestartet: beenden.
 $Installer = 0
@@ -2639,6 +2747,10 @@ try {
   $hInst = $k32::OpenProcess(0x00101000, $false, $Installer)
   if ($hInst -eq [IntPtr]::Zero) { $waitNote = 'Kein Zugriff auf das Update (Windows-Fehler ' + [System.Runtime.InteropServices.Marshal]::GetLastWin32Error() + '), Rueckfall auf die Prozess-ID.' }
 } catch { $waitNote = 'Warten ueber Handle nicht moeglich, Rueckfall auf die Prozess-ID: ' + $_.Exception.Message }
+if ($SafeTemp) {
+  $env:TEMP = $oldTemp
+  $env:TMP = $oldTmp
+}
 # Startzeit des erhoehten Skripts merken (ueber den Handle bzw. OpenProcess 0x1000), damit im Rueckfall auf die
 # Prozess-ID ein Prozess mit anderer Startzeit nicht als das Update gilt
 function Get-StartTicks([IntPtr]$h) {

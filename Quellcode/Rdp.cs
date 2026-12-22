@@ -29,7 +29,7 @@ public static class RdpLaunch {
  // Umleitung sein (SafeToTouch prüft jeden Pfadteil, ohne einer Umleitung zu folgen), sonst bleibt er liegen.
  public static void CleanTemp(TimeSpan maxAge) {
   try {
-   if(Elevated)return;
+   if(RdpFile.IsAdmin)return;
    bool missing;
    if(!RdpFile.SafeToTouch(TempRoot,out missing)||missing)return;
    DateTime limit=DateTime.UtcNow-maxAge;
@@ -50,7 +50,7 @@ public static class RdpLaunch {
 
  static void CleanPending(TimeSpan maxAge) {
   try {
-   if(Elevated)return;
+   if(RdpFile.IsAdmin)return;
    DateTime limit=DateTime.UtcNow-maxAge;
    lock(PendingGate) {
     for(int i=Pending.Count-1;i>=0;i--) {
@@ -140,15 +140,6 @@ public static class RdpLaunch {
   return true;
  }
 
- // Läuft RDP Pilot mit Administratorrechten? Im Zweifel ja (dann wird nicht aufgeräumt).
- static bool Elevated {
-  get {
-   try {
-    using(var id=System.Security.Principal.WindowsIdentity.GetCurrent())
-     return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-   } catch {return true;}
-  }
- }
 
  // Liest die Datei frisch ein. problem: Text, wenn ein Zieleintrag mehrfach vorkommt (dann nicht starten).
  public static RdpFile Read(string path,out string problem) {
@@ -164,16 +155,21 @@ public static class RdpLaunch {
   // Pro Start ein eigener Unterordner, damit sich gleichnamige Verbindungen nicht überschreiben;
   // der Dateiname bleibt (mstsc zeigt ihn im Fenstertitel)
   string dir=Path.Combine(TempRoot,Guid.NewGuid().ToString("N").Substring(0,12));
-  Directory.CreateDirectory(dir);
+  // Mit Administratorrechten Ordner und Vermerk nur, wenn der Temp-Ordner nicht umgeleitet ist (SafeFile prüft am
+  // Handle); Systeme ohne normale Rechte wie in WriteReplace
+  bool check=RdpFile.IsAdmin&&!UpdateCheck.AlwaysElevated;
+  if(check) {
+   try {SafeFile.CreateFolder(dir);}
+   catch(SafeFile.RedirectedException) {throw new RdpFile.NeedsNormalRightsException();}
+  }
+  else Directory.CreateDirectory(dir);
   string target=Path.Combine(dir,Path.GetFileName(checkedFile.Path));
   // Vermerk für die spätere Bereinigung zuerst schreiben: genau diese Kopie legt RDP Pilot hier an
   bool marked=false;
   try {
    if(!ValidCopyName(Path.GetFileName(target)))throw new IOException(L.De("Ungültiger Dateiname für den Vermerk."));
-   using(var s=new FileStream(Path.Combine(dir,MarkerName),FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-    byte[] text=new System.Text.UTF8Encoding(false).GetBytes(MarkerHead+"\n"+Path.GetFileName(target)+"\n");
-    s.Write(text,0,text.Length);
-   }
+   SafeFile.WriteBytes(Path.Combine(dir,MarkerName),new System.Text.UTF8Encoding(false).GetBytes(MarkerHead+"\n"+Path.GetFileName(target)+"\n"),
+    replace:false,check:check);
    marked=true;
   } catch(Exception ex) {
    Log.Write("Temp",L.De("Vermerk für die Kopie konnte nicht geschrieben werden, die Kopie wird von diesem Lauf entfernt: {0} ({1})",target,ex.Message));
@@ -293,6 +289,23 @@ public class RdpFile {
  // Die Datei wurde seit dem Laden von außen geändert
  public sealed class ChangedOnDiskException:IOException {
   public ChangedOnDiskException():base("Die Datei wurde seit dem Laden von einem anderen Programm geändert."){}
+ }
+
+ // Mit Administratorrechten wird nur in lokale, nicht umgeleitete Ordner geschrieben. Es wurde nichts geändert; die
+ // Oberfläche bietet an, RDP Pilot mit normalen Rechten neu zu starten.
+ public const string NeedsNormalRightsText="RDP Pilot läuft mit Administratorrechten und schreibt deshalb nicht in Ordner, die im Netzwerk liegen oder umgeleitet sind. Es wurde nichts geändert. Bitte RDP Pilot normal starten.";
+ public sealed class NeedsNormalRightsException:IOException {
+  public NeedsNormalRightsException():base(NeedsNormalRightsText){}
+ }
+
+ // Läuft RDP Pilot mit Administratorrechten? Im Zweifel ja (dann gelten die strengeren Regeln).
+ internal static bool IsAdmin {
+  get {
+   try {
+    using(var id=System.Security.Principal.WindowsIdentity.GetCurrent())
+     return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+   } catch {return true;}
+  }
  }
 
  // Netzwerkpfad (\\server\freigabe\… oder verbundenes Netzlaufwerk)? Ermittelt ohne Zugriff auf das Netz,
@@ -428,7 +441,21 @@ public class RdpFile {
  // Schreibt Bytes vollständig in eine Hilfsdatei im Zielordner und ersetzt das Ziel dann in einem Schritt.
  // check (optional) wird unmittelbar vor dem Austausch aufgerufen und kann abbrechen. Kann das Laufwerk
  // nicht in einem Schritt ersetzen, wird nichts geändert.
+ // Mit Administratorrechten immer über SafeFile (Hilfsdatei bleibt bis zum Umbenennen gesperrt, Zugriffsrechte der
+ // Datei werden übernommen) und nur in lokale Ordner ohne Umleitung, sonst NeedsNormalRightsException. Ausnahme:
+ // Systeme ohne normale Rechte (Benutzerkontensteuerung aus, eingebautes Konto "Administrator"). Dort ist ein
+ // normaler Start nicht möglich, und alle Programme des Benutzers haben ohnehin Administratorrechte.
+ // Ohne Administratorrechte über File.Replace.
  static void WriteReplace(string target,byte[] bytes,Action check) {
+  if(bytes.Length>MaxSize)throw L.DataError("Die Datei ist zu groß für eine RDP-Datei (über {0} KB).",MaxSize/1024);
+  if(IsAdmin) {
+   bool missing,anyFolder=UpdateCheck.AlwaysElevated;
+   if(!anyFolder&&!SafeToTouch(target,out missing))throw new NeedsNormalRightsException();
+   // check läuft in SafeFile unmittelbar vor dem Austausch (before), bei einer Wiederholung erneut
+   try {SafeFile.WriteBytes(target,bytes,check:!anyFolder,before:check);}
+   catch(SafeFile.RedirectedException) {throw new NeedsNormalRightsException();}
+   return;
+  }
   string temp=target+"."+Guid.NewGuid().ToString("N").Substring(0,8)+".tmp";
   try {
    using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
