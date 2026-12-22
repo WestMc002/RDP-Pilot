@@ -179,7 +179,7 @@ public class AboutDialog:Form {
   box.Controls.Add(boxText);
   var check=new ModernButton(L.T("Jetzt prüfen"),ButtonKind.Secondary,Glyphs.Refresh);
   var install=new ModernButton(L.T("Aktualisieren"),ButtonKind.Primary,Glyphs.Download);
-  var page=new ModernButton(L.T("Release-Seite"),ButtonKind.Secondary,Glyphs.Link);
+  var page=new ModernButton(L.T("Release-Seite"),ButtonKind.Secondary,Glyphs.Globe);
   var tip=new ModernToolTip();
   tip.SetToolTip(install,L.T("Programm beenden, auf die neue Version aktualisieren und neu starten"));
   tip.SetToolTip(page,L.T("Öffnet die Release-Seite auf GitHub."));

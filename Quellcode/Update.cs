@@ -2804,7 +2804,7 @@ sealed class UpdateHooks {
 
 // Symbole aus Segoe Fluent Icons, nach den tatsächlich gezeichneten Pixeln zentriert
 static class Glyphs {
- public const string Completed="",Download="",Warning="",Info="",Sync="",Refresh="",Link="";
+ public const string Completed="",Download="",Warning="",Info="",Sync="",Refresh="",Globe="",Later=""; // Release-Seite Globus, Später Uhr (feste Symbolliste)
 
  public static Bitmap Render(string glyph,Color color,int size) {
   if(String.IsNullOrEmpty(glyph))return null;
@@ -2909,8 +2909,8 @@ class UpdateBar:Control {
   BackColor=Ui.Bg;
   Font=Ui.UiSemibold;
   Install=new ModernButton(L.T("Jetzt aktualisieren"),ButtonKind.Primary,Glyphs.Download);
-  Page=new ModernButton(L.T("Release-Seite"),ButtonKind.Secondary,Glyphs.Link);
-  Later=new ModernButton(L.T("Später"),ButtonKind.Secondary,null);
+  Page=new ModernButton(L.T("Release-Seite"),ButtonKind.Secondary,Glyphs.Globe);
+  Later=new ModernButton(L.T("Später"),ButtonKind.Secondary,Glyphs.Later);
   foreach(var b in new[]{Install,Page,Later}) {
    b.Margin=Padding.Empty;
    b.RowSize=true;

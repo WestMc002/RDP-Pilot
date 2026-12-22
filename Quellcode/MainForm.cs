@@ -126,6 +126,8 @@ public class MainForm:Form {
  readonly System.Windows.Forms.Timer folderTimer=new System.Windows.Forms.Timer{Interval=600};
  readonly System.Windows.Forms.Timer displayTimer=new System.Windows.Forms.Timer{Interval=1200};
  readonly bool live; // false bei den Demo-Screenshots: nichts überwachen
+ bool keepLoaded; // automatisches Neuladen nach einer Ordneränderung: geladene Verbindung nicht neu lesen
+ bool skipLoad;   // Auswahl setzen, ohne die Datei zu laden
  // Programmordner darf von selbst aufgelistet und überwacht werden (lokal, ohne Umleitung); sonst nur mit F5
  readonly bool folderAuto;
 
@@ -149,7 +151,7 @@ public class MainForm:Form {
   start=new ModernButton(L.T("Nur verbinden"),ButtonKind.Secondary,"");
   restore=new ModernButton(L.T("Original wiederherstellen"),ButtonKind.Secondary,"");
   openFolder=new ModernButton(L.T("Ordner öffnen"),ButtonKind.Secondary,"");
-  browse=new ModernButton(L.T("Andere Datei …"),ButtonKind.Ghost,"");
+  browse=new ModernButton(L.T("Andere Datei …"),ButtonKind.Ghost,""); // Durchsuchen: Ordner (feste Symbolliste)
   identify=new ModernButton(L.T("Identifizieren"),ButtonKind.Ghost,"\uE7F4");
   foreach(var b in new[]{browse,identify}){b.Height=Ui.Px(32);b.Margin=new Padding(0);}
   openFolder.Margin=new Padding(0);
@@ -288,7 +290,7 @@ public class MainForm:Form {
   }
 
   // Ereignisse
-  select.SelectedIndexChanged+=(s,e)=>LoadCurrent();
+  select.SelectedIndexChanged+=(s,e)=>{if(!skipLoad)LoadCurrent();};
   map.SelectionChanged+=(s,e)=>UpdateState(true);
   identify.Click+=(s,e)=>IdentifyMonitors();
   folderTimer.Tick+=(s,e)=>{folderTimer.Stop();FolderChanged();};
@@ -456,11 +458,17 @@ public class MainForm:Form {
   var known=paths.Where(p=>InFolder(p)).ToList();
   if(files.Count==known.Count&&files.All(f=>known.Contains(f,StringComparer.OrdinalIgnoreCase)))return;
   string cur=CurrentPath();
-  bool stays=cur!=null&&File.Exists(cur);
+  // Netzwerk oder umgeleiteter Pfad: nicht anfassen (auch kein File.Exists), die geladene Verbindung bleibt
+  bool curMissing;
+  bool curSafe=cur!=null&&RdpFile.SafeToTouch(cur,out curMissing);
+  bool stays=cur!=null&&(curSafe?File.Exists(cur):current!=null);
   var keepSelection=map.Selection;
   var keepMain=map.MainMonitor;
-  ReloadList(cur);
-  if(stays)map.SetSelection(keepSelection,keepMain);
+  keepLoaded=true;
+  try {
+   ReloadList(cur);
+   if(stays)map.SetSelection(keepSelection,keepMain);
+  } finally {keepLoaded=false;}
   Status(L.F("Der Ordner hat sich geändert: {0} in der Liste.",Connections(paths.Count)),InfoKind.Info);
  }
 
@@ -1106,9 +1114,14 @@ public class MainForm:Form {
    foreach(string f in Directory.GetFiles(folder,"*.rdp").OrderBy(f=>Path.GetFileName(f),StringComparer.CurrentCultureIgnoreCase))AddPath(f,false);
   } catch(Exception ex){Status(L.F("Ordner konnte nicht gelesen werden: {0}",L.Message(ex)),InfoKind.Error);}
   foreach(string f in external)AddPath(f,false,true); // AddPath liest nur, was SafeToTouch erlaubt
-  // keep ist die Verbindung, die man gerade ausgewählt hatte (ausdrücklich gewählt, darf also gelesen werden)
-  bool keepMissing;
-  if(keep!=null&&(!RdpFile.SafeToTouch(keep,out keepMissing)||!keepMissing))AddPath(keep,true);
+  // keep ist die Verbindung, die man gerade ausgewählt hatte (ausdrücklich gewählt, darf also gelesen werden).
+  // Beim automatischen Neuladen (Ordneränderung) eine Verbindung im Netzwerk oder hinter einer Umleitung nicht
+  // erneut öffnen: Auswahl und geladener Stand bleiben im Speicher, neu gelesen wird erst mit F5 oder beim Anklicken.
+  bool keepMissing=false;
+  bool keepSafe=keep!=null&&RdpFile.SafeToTouch(keep,out keepMissing);
+  if(keep!=null&&!manual&&!keepSafe&&current!=null&&String.Equals(Path.GetFullPath(current.Path),Path.GetFullPath(keep),StringComparison.OrdinalIgnoreCase))
+   KeepLoaded(keep);
+  else if(keep!=null&&(!keepSafe||!keepMissing))AddPath(keep,true);
   else {
    // von selbst nur eine lokale Verbindung ohne Umleitung auswählen; Netzwerk und umgeleitete Pfade erst, wenn
    // man sie anklickt
@@ -1117,6 +1130,18 @@ public class MainForm:Form {
    else LoadCurrent();
   }
   UpdateCount();
+ }
+
+ // Bereits geladene Verbindung wieder in die Liste setzen und auswählen, ohne die Datei zu lesen
+ void KeepLoaded(string keep) {
+  AddPath(keep,false,true);
+  int index=paths.FindIndex(p=>String.Equals(p,Path.GetFullPath(keep),StringComparison.OrdinalIgnoreCase));
+  if(index<0)return;
+  var item=select.Items[index];
+  item.Detail=Describe(current);
+  skipLoad=true;
+  try {select.SelectedIndex=index;} finally {skipLoad=false;}
+  select.Invalidate();
  }
 
  void UpdateCount() {
@@ -1166,7 +1191,9 @@ public class MainForm:Form {
   resolution.Enabled=sel.Count<=1;
   bool ok=current!=null&&sel.Count>0;
   connect.Enabled=ok;save.Enabled=ok;start.Enabled=current!=null;
-  restore.Enabled=current!=null&&File.Exists(current.Path+".bak");
+  // beim automatischen Neuladen keine Netzwerk- oder umgeleiteten Pfade abfragen (Stand bleibt wie zuletzt)
+  if(keepLoaded){bool m;if(current==null)restore.Enabled=false;else if(RdpFile.SafeToTouch(current.Path,out m))restore.Enabled=!m&&File.Exists(current.Path+".bak");}
+  else restore.Enabled=current!=null&&File.Exists(current.Path+".bak");
   if(current!=null&&sel.Count>1&&!Monitors.Adjacent(sel))
    Status(L.T("Die gewählten Monitore liegen nicht direkt aneinander. Die Remotedesktopverbindung kann das ablehnen."),InfoKind.Warning);
   else if(current!=null&&sel.Count==0)

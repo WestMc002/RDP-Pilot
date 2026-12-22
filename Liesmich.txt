@@ -138,6 +138,19 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.82  Symbole nach der gemeinsamen Liste: "Release-Seite" mit Globus, "Später" in der
+      Hinweisleiste mit Uhr, "Andere Datei …" mit Ordner.
+      Ändert sich der Programmordner, liest RDP Pilot eine gewählte Verbindung im
+      Netzwerk oder hinter einer Umleitung nicht mehr von selbst neu ein; sie bleibt
+      wie geladen ausgewählt (neu einlesen mit F5 oder durch Anklicken).
+      Alte temporäre Kopien der Verbindungen werden nur noch ohne
+      Administratorrechte und nur ohne Umleitungen im Pfad aufgeräumt. Jeder
+      Arbeitsordner bekommt einen Vermerk mit der darin angelegten Kopie; gelöscht
+      wird nur diese Kopie, der Ordner nur, wenn er danach leer ist. Kopien älterer
+      Versionen ohne Vermerk bleiben unter %TEMP%\RDP Pilot liegen und können
+      bei Bedarf von Hand gelöscht werden. Lässt sich der Vermerk nicht schreiben,
+      steht das im Fehlerprotokoll, und RDP Pilot entfernt die Kopie nach
+      10 Minuten selbst, solange es noch läuft.
 1.81  Einheitliche Knöpfe wie in den anderen Programmen: 36 Pixel hoch, mindestens
       120 breit, Symbole größer und genau mittig; "Speichern" in den Einstellungen
       mit Diskette, Knöpfe in Rückfragen gleich breit.

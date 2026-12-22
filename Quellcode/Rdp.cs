@@ -24,15 +24,130 @@ public static class RdpLaunch {
  public static string Mstsc {get {return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"mstsc.exe");}}
  public static string TempRoot {get {return Path.Combine(Path.GetTempPath(),AppInfo.FullName);}}
 
+ // Alte Kopien aufräumen. Nie mit Administratorrechten (der Temp-Ordner gehört dem Benutzer, jedes seiner
+ // Programme kann dort Umleitungen anlegen); Stammordner und jeder Löschkandidat müssen lokal und ohne
+ // Umleitung sein (SafeToTouch prüft jeden Pfadteil, ohne einer Umleitung zu folgen), sonst bleibt er liegen.
  public static void CleanTemp(TimeSpan maxAge) {
   try {
-   if(!Directory.Exists(TempRoot))return;
+   if(Elevated)return;
+   bool missing;
+   if(!RdpFile.SafeToTouch(TempRoot,out missing)||missing)return;
    DateTime limit=DateTime.UtcNow-maxAge;
-   foreach(string f in Directory.GetFiles(TempRoot,"*.rdp")) // Kopien bis 1.52 direkt im Ordner
-    try {if(File.GetLastWriteTimeUtc(f)<limit)File.Delete(f);} catch {}
+   // Kopien bis 1.52 direkt im Ordner und Arbeitsordner bis 1.81 ohne Vermerk bleiben liegen: ohne Vermerk ist
+   // nicht belegt, dass RDP Pilot sie angelegt hat
    foreach(string d in Directory.GetDirectories(TempRoot))
-    try {if(Directory.GetLastWriteTimeUtc(d)<limit)Directory.Delete(d,true);} catch {}
+    try {CleanFolder(d,limit);} catch {}
   } catch {}
+  CleanPending(maxAge);
+ }
+
+ // Kopien dieses Laufs, deren Vermerk sich nicht schreiben ließ: werden von diesem Prozess selbst entfernt
+ // (beim nächsten Aufräumen oder per Zeitgeber nach Ablauf der Frist). Endet RDP Pilot vorher, bleibt die Kopie
+ // liegen; ihr Pfad steht dann im Fehlerprotokoll.
+ static readonly object PendingGate=new object();
+ static readonly List<KeyValuePair<string,DateTime>> Pending=new List<KeyValuePair<string,DateTime>>();
+ static System.Threading.Timer pendingTimer;
+
+ static void CleanPending(TimeSpan maxAge) {
+  try {
+   if(Elevated)return;
+   DateTime limit=DateTime.UtcNow-maxAge;
+   lock(PendingGate) {
+    for(int i=Pending.Count-1;i>=0;i--) {
+     string copy=Pending[i].Key;
+     if(Pending[i].Value>=limit)continue;
+     try {
+      bool missing;
+      if(!RdpFile.SafeToTouch(copy,out missing)){Pending.RemoveAt(i);continue;}
+      if(!missing)File.Delete(copy);
+      string dir=Path.GetDirectoryName(copy);
+      if(Directory.Exists(dir)&&Directory.GetFileSystemEntries(dir).Length==0)Directory.Delete(dir,false);
+      Pending.RemoveAt(i);
+     } catch(Exception ex) {
+      Log.Write("Temp",L.De("Kopie ohne Vermerk konnte nicht gelöscht werden: {0} ({1})",copy,ex.Message));
+      Pending.RemoveAt(i);
+     }
+    }
+   }
+  } catch {}
+ }
+
+ static void RememberPending(string copy,TimeSpan maxAge) {
+  lock(PendingGate) {
+   Pending.Add(new KeyValuePair<string,DateTime>(copy,DateTime.UtcNow));
+   if(pendingTimer!=null)pendingTimer.Dispose();
+   pendingTimer=new System.Threading.Timer(s=>CleanPending(maxAge),null,maxAge+TimeSpan.FromSeconds(5),TimeSpan.FromMilliseconds(-1));
+  }
+ }
+
+ // Vermerk im Arbeitsordner: nennt genau die eine Kopie, die Start dort angelegt hat
+ const string MarkerName="RDP-Pilot-Kopie.txt",MarkerHead="RDP Pilot Kopie 1";
+
+ // Einen Arbeitsordner aufräumen: nur mit gültigem Vermerk, nur die darin genannte Kopie (wenn sie selbst alt
+ // genug ist), danach den Vermerk und den Ordner, wenn er leer ist. Alles andere bleibt unverändert.
+ static void CleanFolder(string d,DateTime limit) {
+  bool missing;
+  if(!OwnFolder(Path.GetFileName(d)))return;
+  if(!RdpFile.SafeToTouch(d,out missing)||missing)return;
+  if(Directory.GetDirectories(d).Length>0)return;
+  string marker=Path.Combine(d,MarkerName);
+  if(!RdpFile.SafeToTouch(marker,out missing)||missing)return;
+  if(File.GetLastWriteTimeUtc(marker)>=limit)return;
+  string name=ReadMarker(marker);
+  if(name==null)return;
+  string copy=Path.Combine(d,name);
+  if(!RdpFile.SafeToTouch(copy,out missing))return;
+  if(!missing) {
+   if(File.GetLastWriteTimeUtc(copy)>=limit)return;
+   File.Delete(copy);
+  }
+  File.Delete(marker);
+  if(Directory.GetFileSystemEntries(d).Length==0)Directory.Delete(d,false);
+ }
+
+ // Vermerk lesen (einmal öffnen, höchstens 1 KB); liefert den Dateinamen der Kopie oder null, wenn ungültig
+ static string ReadMarker(string marker) {
+  byte[] data;
+  using(var s=new FileStream(marker,FileMode.Open,FileAccess.Read,FileShare.Read)) {
+   var buffer=new byte[1025];
+   int total=0,n;
+   while(total<buffer.Length&&(n=s.Read(buffer,total,buffer.Length-total))>0)total+=n;
+   if(total>1024)return null;
+   data=new byte[total];
+   Array.Copy(buffer,data,total);
+  }
+  string[] lines=new System.Text.UTF8Encoding(false,true).GetString(data).Split('\n');
+  if(lines.Length<2||lines[0].TrimEnd('\r')!=MarkerHead)return null;
+  string name=lines[1].TrimEnd('\r');
+  return ValidCopyName(name)?name:null;
+ }
+
+ // Gleiche Prüfung beim Schreiben und beim Lesen des Vermerks: ein einzelner gültiger Dateiname mit der Endung
+ // .rdp (führender Punkt erlaubt, z. B. ".test.rdp"), kein Pfad, keine ungültigen Zeichen, nicht der Vermerk selbst.
+ // Der Ort wird zusätzlich beim Löschen über SafeToTouch geprüft.
+ static bool ValidCopyName(string name) {
+  if(String.IsNullOrEmpty(name)||name.Length>255)return false;
+  if(name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)return false;
+  if(name!=Path.GetFileName(name)||name=="."||name=="..")return false;
+  if(!RdpFile.IsRdp(name))return false;
+  return !String.Equals(name,MarkerName,StringComparison.OrdinalIgnoreCase);
+ }
+
+ // Arbeitsordner, wie Start ihn anlegt: genau 12 Zeichen 0-9 und a-f
+ static bool OwnFolder(string name) {
+  if(name==null||name.Length!=12)return false;
+  foreach(char c in name)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;
+  return true;
+ }
+
+ // Läuft RDP Pilot mit Administratorrechten? Im Zweifel ja (dann wird nicht aufgeräumt).
+ static bool Elevated {
+  get {
+   try {
+    using(var id=System.Security.Principal.WindowsIdentity.GetCurrent())
+     return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+   } catch {return true;}
+  }
  }
 
  // Liest die Datei frisch ein. problem: Text, wenn ein Zieleintrag mehrfach vorkommt (dann nicht starten).
@@ -50,7 +165,21 @@ public static class RdpLaunch {
   // der Dateiname bleibt (mstsc zeigt ihn im Fenstertitel)
   string dir=Path.Combine(TempRoot,Guid.NewGuid().ToString("N").Substring(0,12));
   Directory.CreateDirectory(dir);
-  var copy=checkedFile.CopyTo(Path.Combine(dir,Path.GetFileName(checkedFile.Path)));
+  string target=Path.Combine(dir,Path.GetFileName(checkedFile.Path));
+  // Vermerk für die spätere Bereinigung zuerst schreiben: genau diese Kopie legt RDP Pilot hier an
+  bool marked=false;
+  try {
+   if(!ValidCopyName(Path.GetFileName(target)))throw new IOException(L.De("Ungültiger Dateiname für den Vermerk."));
+   using(var s=new FileStream(Path.Combine(dir,MarkerName),FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+    byte[] text=new System.Text.UTF8Encoding(false).GetBytes(MarkerHead+"\n"+Path.GetFileName(target)+"\n");
+    s.Write(text,0,text.Length);
+   }
+   marked=true;
+  } catch(Exception ex) {
+   Log.Write("Temp",L.De("Vermerk für die Kopie konnte nicht geschrieben werden, die Kopie wird von diesem Lauf entfernt: {0} ({1})",target,ex.Message));
+  }
+  var copy=checkedFile.CopyTo(target);
+  if(!marked)RememberPending(copy.Path,TimeSpan.FromMinutes(10));
   if(modify!=null)modify(copy);
   copy.Save(false);
   Process.Start(new ProcessStartInfo(Mstsc,"\""+copy.Path+"\""){UseShellExecute=false});
