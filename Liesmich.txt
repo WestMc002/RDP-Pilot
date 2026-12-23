@@ -140,6 +140,12 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.86  Lässt sich RDP Pilot nach einem Update nicht wieder starten (z. B. von
+      Windows-Sicherheit blockiert), erscheint eine Meldung. Läuft RDP Pilot mit
+      Administratorrechten, öffnen sich Anleitung, Ordner und Internetseiten mit
+      normalen Rechten, und beim Speichern der eigenen Dateien wird einer Umleitung
+      ins Netzwerk nicht mehr gefolgt. Lässt sich nach „Original wiederherstellen“
+      nur die Sicherung nicht löschen, wird das nicht mehr als Fehlschlag gemeldet.
 1.85  Einstellungen, Fehlerprotokoll und (mit Administratorrechten) RDP-Dateien werden
       so geschrieben, dass kein anderes Programm die Datei dabei austauschen oder
       auf eine andere Datei umlenken kann. Läuft RDP Pilot mit Administratorrechten,

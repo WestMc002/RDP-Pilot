@@ -356,16 +356,59 @@ static class UpdateCheck {
   return dir;
  }
 
- // Keine Verknüpfung und Besitzer Administratoren oder SYSTEM? (Unter %ProgramData% darf jeder Ordner anlegen.)
- static bool IsProtectedFolder(string dir) {
-  if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)return false;
-  var owner=(System.Security.Principal.SecurityIdentifier)Directory.GetAccessControl(dir,System.Security.AccessControl.AccessControlSections.Owner)
-   .GetOwner(typeof(System.Security.Principal.SecurityIdentifier));
-  return owner.IsWellKnown(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid)||owner.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid);
- }
+ // Geschützt heißt: keine Verknüpfung, Besitzer Administratoren oder SYSTEM, keine geerbten Rechte und Zugriff nur für
+ // diese beiden. (Unter %ProgramData% darf jeder Ordner anlegen, und geerbte Rechte erlauben dort Benutzern das Schreiben.)
+ static bool IsProtectedFolder(string dir){return WithProtectedFolder(dir,null);}
 
+ // Besitzer und Rechte am geöffneten Ordner prüfen, nicht über den Pfad. Solange er offen ist (Löschen nicht
+ // freigegeben), kann ihn niemand umbenennen oder austauschen; work läuft in dieser Zeit. Im Zweifel false (ab 1.86).
+ static bool WithProtectedFolder(string dir,Action work) {
+  // LIST_DIRECTORY | READ_ATTRIBUTES | READ_CONTROL; Lesen und Schreiben freigegeben; OPEN_EXISTING;
+  // BACKUP_SEMANTICS | OPEN_REPARSE_POINT (eine Verknüpfung selbst öffnen)
+  using(var h=CreateFile(dir,0x20081,3,IntPtr.Zero,3,0x02200000,IntPtr.Zero)) {
+   if(h.IsInvalid)return false;
+   const int OwnerAndDacl=5;
+   int size;
+   GetKernelObjectSecurity(h,OwnerAndDacl,null,0,out size);
+   if(size<=0||size>65536)return false;
+   var data=new byte[size];
+   if(!GetKernelObjectSecurity(h,OwnerAndDacl,data,size,out size))return false;
+   if(!OnlyAdmins(new System.Security.AccessControl.RawSecurityDescriptor(data,0)))return false;
+   // ab hier kann nur noch ein Administrator den Ordner ändern, der Pfad ist also verlässlich
+   if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)return false;
+   if(work!=null)work();
+   return true;
+  }
+ }
+ static bool OnlyAdmins(System.Security.AccessControl.RawSecurityDescriptor sd) {
+  if(!IsAdminSid(sd.Owner)||sd.DiscretionaryAcl==null)return false; // ohne Liste darf jeder alles
+  if((sd.ControlFlags&System.Security.AccessControl.ControlFlags.DiscretionaryAclProtected)==0)return false;
+  foreach(System.Security.AccessControl.GenericAce ace in sd.DiscretionaryAcl) {
+   var common=ace as System.Security.AccessControl.CommonAce;
+   if(common==null)return false;
+   if(common.AceQualifier!=System.Security.AccessControl.AceQualifier.AccessDenied&&!IsAdminSid(common.SecurityIdentifier))return false;
+  }
+  return true;
+ }
+ static bool IsAdminSid(System.Security.Principal.SecurityIdentifier sid) {
+  return sid!=null&&(sid.IsWellKnown(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid)||sid.IsWellKnown(System.Security.Principal.WellKnownSidType.LocalSystemSid));
+ }
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,EntryPoint="CreateFileW")]
+ static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name,uint access,uint share,IntPtr security,uint disposition,uint flags,IntPtr template);
+ [DllImport("advapi32.dll",SetLastError=true)]
+ static extern bool GetKernelObjectSecurity(Microsoft.Win32.SafeHandles.SafeFileHandle handle,int information,byte[] descriptor,int length,out int needed);
+
+ // Inhalt löschen, während der geprüfte Ordner offen ist, danach den leeren Ordner. Ist er nicht eindeutig geschützt,
+ // bleibt er liegen.
  static void DeletePrepFolder(string dir) {
-  try {if(Directory.Exists(dir)&&IsProtectedFolder(dir))Directory.Delete(dir,true);} catch {}
+  try {
+   if(!Directory.Exists(dir))return;
+   bool own=WithProtectedFolder(dir,()=>{
+    foreach(string d in Directory.GetDirectories(dir))Directory.Delete(d,true);
+    foreach(string f in Directory.GetFiles(dir))File.Delete(f);
+   });
+   if(own)Directory.Delete(dir,false);
+  } catch {}
  }
 
  // Startzeit dieser Instanz (UTC-Ticks): Skripte erkennen die alte Instanz an Prozess-ID und Startzeit
@@ -1232,6 +1275,7 @@ static class UpdateCheck {
   Var(vars,"Log",logFile);
   vars.Append("$LegacyFallback = $false\n");
   Var(vars,"AttemptId",attemptId);
+  StartTexts(vars);
   Var(vars,"ReleaseId",attemptId);
   Var(vars,"ReleaseFile",elevated?ReleaseFileFor(attemptId):"");
   vars.Append("$ProcessStart = ").Append(ProcessStartTicks).Append("\n");
@@ -1365,10 +1409,11 @@ static class UpdateCheck {
   Var(r,"Work",work);
   // Wiederherstellung (attempt leer): die wiederhergestellte EXE kann älter sein; Start-Program prüft ihre Version
   Var(r,"AttemptId",attemptId);
+  StartTexts(r);
   r.Append("$LegacyFallback = $").Append(String.IsNullOrEmpty(attempt)?"true":"false").Append("\n");
-  Var(r,"StartFile",startFile);
-  Var(r,"ReadyFile",readyFile);
-  Var(r,"AckFile",ackFile);
+  // Die drei Steuerdateien unterscheiden sich nur in der Endung: Pfad nur einmal übergeben, die Befehlszeile ist begrenzt
+  Var(r,"Control",startFile.Substring(0,startFile.Length-".start".Length));
+  r.Append("$StartFile = $Control + '.start'\n$ReadyFile = $Control + '.bereit'\n$AckFile = $Control + '.empfangen'\n");
   r.Append("$Tray = $false\n");
   // erhöht: Add-Type übersetzt über Dateien im Temp-Ordner, dafür den geschützten Ordner nehmen
   Var(r,"SafeTemp",IsElevated?BaseFor(attemptId):"");
@@ -1658,6 +1703,7 @@ static class UpdateCheck {
   // Die wiederhergestellte EXE kann älter als 1.56 sein: Start-Program prüft ihre Version. Ab 1.56 mit Kennung und
   // eigener Ergebnisdatei, sonst ohne Kennung und mit Kopie in die gemeinsame Update.log
   Var(vars,"AttemptId",attemptId);
+  StartTexts(vars);
   vars.Append("$LegacyFallback = $true\n");
   Var(vars,"ReleaseId",attemptId);
   Var(vars,"ReleaseFile",elevated?ReleaseFileFor(attemptId):"");
@@ -1732,6 +1778,12 @@ static class UpdateCheck {
   return compact.ToString();
  }
 
+ // Texte für den Fall, dass sich RDP Pilot nach dem Update nicht starten lässt (Start-Program in den Skripten, ab 1.86)
+ static void StartTexts(StringBuilder sb) {
+  Var(sb,"MsgDone",L.T("Das Update ist installiert."));
+  Var(sb,"MsgStart",L.T("RDP Pilot konnte nicht neu starten, vielleicht hat Windows-Sicherheit den Start blockiert. Bitte RDP Pilot von Hand starten."));
+ }
+
  // Variable für das Skript als PowerShell-Text in einfachen Anführungszeichen
  static void Var(StringBuilder sb,string name,string value) {
   sb.Append('$').Append(name).Append(" = '");
@@ -1769,7 +1821,7 @@ static class UpdateCheck {
  }
 
  public static void OpenPage(string url) {
-  try {Process.Start(new ProcessStartInfo(String.IsNullOrEmpty(url)?ReleasesPage:url){UseShellExecute=true});} catch {}
+  Ui.Open(String.IsNullOrEmpty(url)?ReleasesPage:url);
  }
 
  // Skripte wie Dock Pilot ab 1.70 (Update-Logik aus WindowGrid 1.65), nur Namen angepasst. Nur ASCII-Anführungszeichen.
@@ -1838,7 +1890,7 @@ function Publish-WorkResult([string]$text) {
 }
 # Ergebnis dieses Versuchs selbst anzeigen (fuer wiederhergestellte Fassungen ohne Versuchskennung): hoechstens 16 KB
 # aus der eigenen Ergebnisdatei, ohne die gemeinsame Update.log anzufassen
-function Show-Result {
+function Show-Result([bool]$failed) {
   $text = $null
   try {
     $fs = [System.IO.File]::Open($Log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
@@ -1853,6 +1905,11 @@ function Show-Result {
   $icon = 'Warning'
   if ($text.StartsWith('OK ', [StringComparison]::Ordinal)) { $icon = 'Information' }
   foreach ($pre in @('OK ', 'FEHLER ', 'ZURUECK ', 'OFFEN ')) { if ($text.StartsWith($pre, [StringComparison]::Ordinal)) { $text = $text.Substring($pre.Length); break } }
+  if ($failed) {
+    if ($icon -eq 'Information') { $text = $MsgDone }
+    $text += ""`n`n"" + $MsgStart
+    $icon = 'Warning'
+  }
   try {
     Add-Type -AssemblyName System.Windows.Forms
     [void][System.Windows.Forms.MessageBox]::Show($text, 'RDP Pilot', 'OK', $icon)
@@ -1864,14 +1921,20 @@ function Show-Result {
 function Start-Program([bool]$tray) {
   $modern = $true
   if ($LegacyFallback) { try { $modern = ([Version][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe).FileVersion) -ge [Version]'1.56' } catch { $modern = $false } }
-  if ($modern -and $AttemptId) {
-    $a = @('--nach-update', $AttemptId)
-    if ($tray) { $a += '/tray' }
-    Start-Process -FilePath $Exe -ArgumentList $a
-    return
-  }
-  if ($tray) { Start-Process -FilePath $Exe -ArgumentList @('/tray') } else { Start-Process -FilePath $Exe }
-  Show-Result
+  $a = @()
+  $own = $modern -and $AttemptId
+  if ($own) { $a = @('--nach-update', $AttemptId) }
+  if ($tray) { $a += '/tray' }
+  $s = @{ FilePath = $Exe; PassThru = $true; ErrorAction = 'Stop' }
+  if ($a.Count -gt 0) { $s.ArgumentList = $a }
+  # Start gescheitert (z. B. von Windows-Sicherheit blockiert, ab 1.86) oder gleich wieder beendet, ohne das Ergebnis
+  # abzuholen: selbst melden, sonst waere RDP Pilot nach dem Update ohne Hinweis weg. Kein weiterer Startversuch.
+  # (Vorlage Dock Pilot 1.110; ohne Suche nach anderen Instanzen, weil RDP Pilot mehrere Fenster nebeneinander erlaubt)
+  $ok = $true
+  $p = $null
+  try { $p = Start-Process @s } catch { $ok = $false }
+  if ($ok -and $own) { try { if ($p.WaitForExit(5000) -and (Test-Path -LiteralPath $Log)) { $ok = $false } } catch {} }
+  if (-not $own -or -not $ok) { Show-Result (-not $ok) }
 }
 $ErrorActionPreference = 'Stop'
 # geschuetzten Arbeitsordner anlegen: Besitzer Administratoren, schreiben nur SYSTEM und Administratoren, lesen angemeldete Benutzer
@@ -2348,7 +2411,7 @@ function Publish-WorkResult([string]$text) {
 }
 # Ergebnis dieses Versuchs selbst anzeigen (fuer wiederhergestellte Fassungen ohne Versuchskennung): hoechstens 16 KB
 # aus der eigenen Ergebnisdatei, ohne die gemeinsame Update.log anzufassen
-function Show-Result {
+function Show-Result([bool]$failed) {
   $text = $null
   try {
     $fs = [System.IO.File]::Open($Log, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
@@ -2363,6 +2426,11 @@ function Show-Result {
   $icon = 'Warning'
   if ($text.StartsWith('OK ', [StringComparison]::Ordinal)) { $icon = 'Information' }
   foreach ($pre in @('OK ', 'FEHLER ', 'ZURUECK ', 'OFFEN ')) { if ($text.StartsWith($pre, [StringComparison]::Ordinal)) { $text = $text.Substring($pre.Length); break } }
+  if ($failed) {
+    if ($icon -eq 'Information') { $text = $MsgDone }
+    $text += ""`n`n"" + $MsgStart
+    $icon = 'Warning'
+  }
   try {
     Add-Type -AssemblyName System.Windows.Forms
     [void][System.Windows.Forms.MessageBox]::Show($text, 'RDP Pilot', 'OK', $icon)
@@ -2374,14 +2442,20 @@ function Show-Result {
 function Start-Program([bool]$tray) {
   $modern = $true
   if ($LegacyFallback) { try { $modern = ([Version][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe).FileVersion) -ge [Version]'1.56' } catch { $modern = $false } }
-  if ($modern -and $AttemptId) {
-    $a = @('--nach-update', $AttemptId)
-    if ($tray) { $a += '/tray' }
-    Start-Process -FilePath $Exe -ArgumentList $a
-    return
-  }
-  if ($tray) { Start-Process -FilePath $Exe -ArgumentList @('/tray') } else { Start-Process -FilePath $Exe }
-  Show-Result
+  $a = @()
+  $own = $modern -and $AttemptId
+  if ($own) { $a = @('--nach-update', $AttemptId) }
+  if ($tray) { $a += '/tray' }
+  $s = @{ FilePath = $Exe; PassThru = $true; ErrorAction = 'Stop' }
+  if ($a.Count -gt 0) { $s.ArgumentList = $a }
+  # Start gescheitert (z. B. von Windows-Sicherheit blockiert, ab 1.86) oder gleich wieder beendet, ohne das Ergebnis
+  # abzuholen: selbst melden, sonst waere RDP Pilot nach dem Update ohne Hinweis weg. Kein weiterer Startversuch.
+  # (Vorlage Dock Pilot 1.110; ohne Suche nach anderen Instanzen, weil RDP Pilot mehrere Fenster nebeneinander erlaubt)
+  $ok = $true
+  $p = $null
+  try { $p = Start-Process @s } catch { $ok = $false }
+  if ($ok -and $own) { try { if ($p.WaitForExit(5000) -and (Test-Path -LiteralPath $Log)) { $ok = $false } } catch {} }
+  if (-not $own -or -not $ok) { Show-Result (-not $ok) }
 }
 $code = $null
 try {
@@ -2688,6 +2762,21 @@ function Read-Small([string]$p) {
     return [System.Text.Encoding]::ASCII.GetString($b, 0, $n).Trim()
   } catch { return $null }
 }
+# Ergebnis selbst anzeigen (fehlte hier bis 1.85, der Aufruf in Start-Program blieb ohne Wirkung); es steht schon in $text
+function Show-Result([bool]$failed) {
+  $m = [string]$text
+  $icon = 'Warning'
+  if ($m.StartsWith('OK ')) { $icon = 'Information' }
+  $m = $m.Substring($m.IndexOf(' ') + 1)
+  if ($failed) {
+    if ($icon -eq 'Information') { $m = $MsgDone; $icon = 'Warning' }
+    $m += ""`n`n"" + $MsgStart
+  }
+  try {
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][System.Windows.Forms.MessageBox]::Show($m, 'RDP Pilot', 'OK', $icon)
+  } catch {}
+}
 # Neustart mit --nach-update und Versuchskennung. Nach einer Wiederherstellung ($LegacyFallback) kann die EXE aelter
 # als 1.56 sein und kennt keine Kennung: Dann normal starten und das Ergebnis dieses Versuchs hier anzeigen. Die
 # gemeinsame Update.log der aelteren Fassungen wird nicht mehr beschrieben (parallele Versuche ueberschreiben sich nicht).
@@ -2697,14 +2786,20 @@ function Start-Program([bool]$tray) {
   $min = '1.56'
   if ($SafeTemp) { $min = '1.83' }
   if ($LegacyFallback) { try { $modern = ([Version][System.Diagnostics.FileVersionInfo]::GetVersionInfo($Exe).FileVersion) -ge [Version]$min } catch { $modern = $false } }
-  if ($modern -and $AttemptId) {
-    $a = @('--nach-update', $AttemptId)
-    if ($tray) { $a += '/tray' }
-    Start-Process -FilePath $Exe -ArgumentList $a
-    return
-  }
-  if ($tray) { Start-Process -FilePath $Exe -ArgumentList @('/tray') } else { Start-Process -FilePath $Exe }
-  Show-Result
+  $a = @()
+  $own = $modern -and $AttemptId
+  if ($own) { $a = @('--nach-update', $AttemptId) }
+  if ($tray) { $a += '/tray' }
+  $s = @{ FilePath = $Exe; PassThru = $true; ErrorAction = 'Stop' }
+  if ($a.Count -gt 0) { $s.ArgumentList = $a }
+  # Start gescheitert (z. B. von Windows-Sicherheit blockiert, ab 1.86) oder gleich wieder beendet, ohne das Ergebnis
+  # abzuholen: selbst melden, sonst waere RDP Pilot nach dem Update ohne Hinweis weg. Kein weiterer Startversuch.
+  # (Vorlage Dock Pilot 1.110; ohne Suche nach anderen Instanzen, weil RDP Pilot mehrere Fenster nebeneinander erlaubt)
+  $ok = $true
+  $p = $null
+  try { $p = Start-Process @s } catch { $ok = $false }
+  if ($ok -and $own) { try { if ($p.WaitForExit(5000) -and (Test-Path -LiteralPath $Log)) { $ok = $false } } catch {} }
+  if (-not $own -or -not $ok) { Show-Result (-not $ok) }
 }
 $ErrorActionPreference = 'SilentlyContinue'
 # Laeuft der Helfer mit Administratorrechten (keine normalen Rechte auf diesem System), uebersetzt Add-Type im geschuetzten

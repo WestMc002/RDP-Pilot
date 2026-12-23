@@ -51,7 +51,7 @@ public class FooterPanel:Panel {
  }
  protected override void OnMouseClick(MouseEventArgs e) {
   if(e.Button==MouseButtons.Left&&link.Contains(e.Location)) {
-   try {Process.Start(new ProcessStartInfo(Url){UseShellExecute=true});} catch {}
+   Ui.Open(Url);
   }
   base.OnMouseClick(e);
  }
@@ -1332,14 +1332,17 @@ public class MainForm:Form {
   try {
    // über eine vollständig geschriebene Hilfsdatei; nur, wenn die Datei noch der angezeigten Fassung entspricht
    RdpFile.ReplaceWith(current.Path,backup,current);
-   File.Delete(backup);
   } catch(RdpFile.ChangedOnDiskException) {
    Status(L.F("Nicht wiederhergestellt – „{0}“ wurde inzwischen von einem anderen Programm geändert. Bitte neu laden (F5).",Path.GetFileName(current.Path)),InfoKind.Warning);
    return;
   } catch(RdpFile.NeedsNormalRightsException) {OfferNormalRestart();return;}
   catch(Exception ex){Status(L.F("Wiederherstellen fehlgeschlagen: {0}",L.Message(ex)),InfoKind.Error);return;}
+  // Ab hier ist die Datei zurückgesetzt. Lässt sich nur die Sicherung nicht löschen, ist das kein Fehlschlag (ab 1.86)
+  string left=null;
+  try {File.Delete(backup);} catch(Exception ex) {left=L.Message(ex);}
   LoadCurrent();
-  Status(L.T("Originaldatei wiederhergestellt."),InfoKind.Success);
+  if(left==null)Status(L.T("Originaldatei wiederhergestellt."),InfoKind.Success);
+  else Status(L.F("Originaldatei wiederhergestellt. Die Sicherung „{0}“ ließ sich nicht löschen: {1}",Path.GetFileName(backup),left),InfoKind.Warning);
  }
 
  // --- Farbschema ----------------------------------------------------------------

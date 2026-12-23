@@ -6,7 +6,7 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 29.10.2026 / 22.12.2026     #
+ECHO #  Datum: 29.10.2026 / 23.12.2026     #
 ECHO #######################################
 ECHO.
 

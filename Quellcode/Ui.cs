@@ -57,6 +57,18 @@ static class Native {
 }
 
 public static class Ui {
+ // Datei, Ordner oder Internetseite mit dem Standardprogramm öffnen. Läuft RDP Pilot mit Administratorrechten, übernimmt
+ // das der Explorer (fester Pfad): Das geöffnete Programm bekommt so nur die normalen Rechte der Windows-Oberfläche
+ // (ab 1.86, globale Vorgabe vom 23.12.2026, Vorlage Sync Pilot 1.173).
+ public static void Open(string target) {
+  try {
+   if(RdpFile.IsAdmin)
+    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+     System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+target+"\""){UseShellExecute=false});
+   else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target){UseShellExecute=true});
+  } catch(Exception ex) {Log.Write("Öffnen",ex.Message);}
+ }
+
  public static float S=1f;
  public static int Px(float value){return (int)Math.Round(value*S);}
  public static bool Dark=true;

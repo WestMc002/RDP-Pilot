@@ -121,7 +121,7 @@ public class AboutDialog:Form {
   var manual=new ModernButton(L.T("Anleitung"),ButtonKind.Secondary,"");
   manual.Click+=(s,e)=>OpenManual();
   var connections=new ModernButton(L.T("Verbindungen"),ButtonKind.Secondary,"");
-  connections.Click+=(s,e)=>Open(this.folder);
+  connections.Click+=(s,e)=>Ui.Open(this.folder);
   var close=new ModernButton(L.T("Schließen"),ButtonKind.Primary,null){DialogResult=DialogResult.Cancel};
   foreach(var b in new[]{manual,connections,close})b.Margin=new Padding(0);
   int gap=Ui.Px(10);
@@ -316,13 +316,9 @@ public class AboutDialog:Form {
    :new[]{AppInfo.FullName+" – Anleitung.docx","Liesmich.txt","Readme.txt"};
   foreach(string name in names) {
    string file=Path.Combine(dir,name);
-   if(File.Exists(file)){Open(file);return;}
+   if(File.Exists(file)){Ui.Open(file);return;}
   }
   MessageBox.Show(this,L.T("Keine Anleitung im Programmordner gefunden."),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Information);
- }
-
- static void Open(string path) {
-  try {System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});} catch {}
  }
 
  protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);Native.DarkTitle(Handle);}
