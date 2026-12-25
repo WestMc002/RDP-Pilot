@@ -15,7 +15,7 @@ Quellcode/VersionInfo.cs
 *.docx
 
 # Fehlerprotokoll der Screenshot-Erstellung
-Screenshots/Fehler.txt
+Screenshots/Fehler*.txt
 
 # Windows
 Thumbs.db

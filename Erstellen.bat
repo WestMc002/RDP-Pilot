@@ -6,7 +6,7 @@ ECHO #                                     #
 ECHO #  Autor: Guenther Schoder            #
 ECHO #         www.westmc002.de            #
 ECHO #                                     #
-ECHO #  Datum: 29.10.2026 / 23.12.2026     #
+ECHO #  Datum: 29.10.2026 / 25.12.2026     #
 ECHO #######################################
 ECHO.
 
@@ -107,7 +107,7 @@ IF ERRORLEVEL 2 GOTO :NOSHOTS
 SET "SHOTS=1"
 ECHO Erstelle Screenshots (bitte Maus und Tastatur kurz nicht benutzen) ...
 START "" /WAIT "%EXE%" --screenshots "%CD%\Screenshots"
-IF ERRORLEVEL 1 (ECHO Hinweis: Screenshots fehlgeschlagen - siehe Screenshots\Fehler.txt) ELSE (ECHO Screenshots erstellt.)
+IF ERRORLEVEL 1 (ECHO Hinweis: Screenshots fehlgeschlagen - siehe Screenshots\Fehler-*.txt) ELSE (ECHO Screenshots erstellt.)
 :NOSHOTS
 
 REM Release-Paket fuer GitHub: ZIP (EXE, Liesmich und Readme) und signiertes Manifest im Ordner

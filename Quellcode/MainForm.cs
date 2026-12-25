@@ -309,7 +309,10 @@ public class MainForm:Form {
   folderTimer.Tick+=(s,e)=>{folderTimer.Stop();FolderChanged();};
   displayTimer.Tick+=(s,e)=>{displayTimer.Stop();ReloadMonitors(true);};
   browse.Click+=(s,e)=>Browse();
-  openFolder.Click+=(s,e)=>Run(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),Quote(folder)); // fester Pfad
+  openFolder.Click+=(s,e)=>{
+   if(RdpFile.IsAdmin)Ui.Open(folder); // mit den Rechten der Windows-Oberfläche
+   else Run(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),Quote(folder)); // fester Pfad
+  };
   save.Click+=(s,e)=>SaveCurrent(false);
   connect.Click+=(s,e)=>SaveCurrent(true);
   start.Click+=(s,e)=>StartOnly();

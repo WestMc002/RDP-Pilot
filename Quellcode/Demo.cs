@@ -39,7 +39,6 @@ static class Demo {
   try {
    Active=true;
    Directory.CreateDirectory(outDir);
-   try {File.Delete(Path.Combine(outDir,"Fehler.txt"));} catch {}
    Directory.CreateDirectory(temp);
    WriteDemoConnections(temp);
    Monitors.Override=DemoMonitors();
@@ -76,18 +75,18 @@ static class Demo {
       var menu=form.OpenConnectionListForDemo();
       if(menu==null)throw new InvalidOperationException("Die Verbindungsliste konnte nicht geöffnet werden.");
       Pump(800);
-      if(!menu.Visible){menu=form.OpenConnectionListForDemo();Pump(800);} // falls Windows sie wieder geschlossen hat
       if(menu==null||!menu.Visible)throw new InvalidOperationException("Die Verbindungsliste wurde sofort wieder geschlossen.");
       Rectangle area2=Rectangle.Union(bounds,menu.Bounds);
-      menu.Close();
+      CloseMenu(menu);
       Pump(300);
       form.SetConnectionListOpenForDemo(true);
       Pump(300);
       using(var window=Capture(backdrop,area2,Margin(form),form.Handle)) {
-       menu=form.OpenConnectionListForDemo();
+       menu=form.OpenConnectionListForDemo(); // bleibt offen, auch wenn die Hintergrundfläche aktiv wird (AutoClose aus)
        Pump(800);
        if(menu==null||!menu.Visible)throw new InvalidOperationException("Die Verbindungsliste wurde sofort wieder geschlossen.");
        using(var list=Capture(backdrop,area2,Margin(form),menu.Handle)) {
+        if(!menu.Visible)throw new InvalidOperationException("Die Verbindungsliste wurde während der Aufnahme geschlossen.");
         var combined=new Bitmap(window);
         using(var g=Graphics.FromImage(combined)) {
          g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceOver;
@@ -95,7 +94,7 @@ static class Demo {
         }
         Save(combined,Path.Combine(outDir,"liste-"+suffix+".png"));
        }
-       menu.Close();
+       CloseMenu(menu);
       }
       form.SetConnectionListOpenForDemo(false);
       Pump(200);
@@ -126,13 +125,36 @@ static class Demo {
    }
    return true;
   } catch(Exception ex) {
-   try {File.WriteAllText(Path.Combine(outDir,"Fehler.txt"),ex.ToString());} catch {}
+   WriteErrorLog(outDir,ex.ToString());
    return false;
   } finally {
    Active=false;
    Monitors.Override=null;
    try {Directory.Delete(temp,true);} catch {}
   }
+ }
+
+ // Fehlerprotokoll je Lauf neu anlegen ("Fehler-<Datum>-<Uhrzeit>.txt"); vorhandene Dateien im Zielordner bleiben immer
+ // erhalten, denn er ist frei wählbar (ab 1.87)
+ static void WriteErrorLog(string outDir,string text) {
+  string name="Fehler-"+DateTime.Now.ToString("yyyyMMdd-HHmmss",System.Globalization.CultureInfo.InvariantCulture);
+  for(int i=1;i<=20;i++) {
+   string file=Path.Combine(outDir,name+(i>1?"-"+i:"")+".txt");
+   try {
+    using(var fs=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.Read)) {
+     byte[] data=new UTF8Encoding(true).GetBytes(text);
+     fs.Write(data,0,data.Length);
+    }
+    return;
+   } catch(IOException) {if(!File.Exists(file))return;} // Name schon vergeben: nächsten nehmen
+   catch {return;}
+  }
+ }
+
+ // Für die Aufnahme geöffnete Liste (AutoClose aus) wieder schließen
+ static void CloseMenu(ContextMenuStrip menu) {
+  menu.AutoClose=true;
+  menu.Close();
  }
 
  // Zwei erfundene Verbindungen (example.com): "Arbeitsplatz" auf Monitor 1 + 2 mit Hauptmonitor 1, "Server" auf einem Monitor

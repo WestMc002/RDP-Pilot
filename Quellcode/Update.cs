@@ -803,6 +803,23 @@ static class UpdateCheck {
   } catch(Exception ex) {Log.Write("Neustart",ex);return false;}
  }
 
+ // Datei, Ordner oder Internetseite aus einer Instanz mit Administratorrechten über die Windows-Oberfläche öffnen (ab
+ // 1.87). Nur, wenn sie nachweislich unter demselben Konto läuft: normal oder, auf Systemen ohne normale Rechte, selbst
+ // erhöht. Sonst nichts öffnen. Rückgabe: null = übergeben, sonst der Grund in der Sprache der Oberfläche.
+ internal static string OpenByShell(string target) {
+  try {
+   ShellRights rights=ShellRightsNow();
+   if(rights==ShellRights.OtherUser)return L.T("RDP Pilot läuft unter einem anderen Benutzerkonto als die Windows-Oberfläche.");
+   if(rights!=ShellRights.Normal&&rights!=ShellRights.Elevated)return L.T("Die Rechte der Windows-Oberfläche ließen sich nicht feststellen.");
+   // Ordner mit \ am Ende: sonst könnte Windows eine gleichnamige EXE daneben starten
+   if(Directory.Exists(target)&&!target.EndsWith("\\",StringComparison.Ordinal))target+="\\";
+   AllowSetForegroundWindow(-1); // das neue Fenster darf nach vorne
+   ShellExecuteAsDesktop(target,"","",10000);
+   return null;
+  } catch(Exception ex) {return L.Message(ex.GetBaseException());}
+ }
+ [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
+
  // Updateauftrag über eine Named Pipe (ab 1.69, Version und Prüfsumme ab 1.70)
  // Zeile 1 (alte → neue Instanz): "<RestartOrder> <Kennung> <Prozess-ID der alten Instanz> <Version> <SHA-256>"
  //   (Version und SHA-256 aus dem signierten Manifest des zugestimmten Release)

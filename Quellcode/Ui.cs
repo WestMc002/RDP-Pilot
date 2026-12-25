@@ -57,16 +57,19 @@ static class Native {
 }
 
 public static class Ui {
- // Datei, Ordner oder Internetseite mit dem Standardprogramm öffnen. Läuft RDP Pilot mit Administratorrechten, übernimmt
- // das der Explorer (fester Pfad): Das geöffnete Programm bekommt so nur die normalen Rechte der Windows-Oberfläche
- // (ab 1.86, globale Vorgabe vom 23.12.2026, Vorlage Sync Pilot 1.173).
+ // Datei, Ordner oder Internetseite mit dem Standardprogramm öffnen. Läuft RDP Pilot mit Administratorrechten, öffnet
+ // das die Windows-Oberfläche mit ihren Rechten (UpdateCheck.OpenByShell). Lässt sich deren Konto oder Recht nicht klären,
+ // wird nichts geöffnet, sondern der Grund gemeldet (ab 1.87; bis 1.86 explorer.exe ohne diese Prüfung).
  public static void Open(string target) {
-  try {
-   if(RdpFile.IsAdmin)
-    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-     System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+target+"\""){UseShellExecute=false});
-   else System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target){UseShellExecute=true});
-  } catch(Exception ex) {Log.Write("Öffnen",ex.Message);}
+  if(!RdpFile.IsAdmin) {
+   try {System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target){UseShellExecute=true});}
+   catch(Exception ex) {Log.Write("Öffnen",ex);}
+   return;
+  }
+  string problem=UpdateCheck.OpenByShell(target);
+  if(problem==null)return;
+  Log.Write("Öffnen",problem);
+  MessageBox.Show(Form.ActiveForm,L.F("RDP Pilot läuft mit Administratorrechten und hat Folgendes nicht geöffnet:\n{0}\n\nGrund: {1}\n\nBitte selbst öffnen oder RDP Pilot normal starten.",target,problem),AppInfo.FullName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
  }
 
  public static float S=1f;
@@ -636,11 +639,12 @@ public class ModernSelect:Control {
   e.Handled=true;
  }
  protected override void OnMouseClick(MouseEventArgs e){base.OnMouseClick(e);if(e.Button==MouseButtons.Left&&Enabled){Focus();OpenMenu();}else if(e.Button==MouseButtons.Right&&Enabled){Focus();OpenContextMenu(PointToScreen(e.Location));}}
- // Für die Demo-Screenshots: Liste aufklappen und das Menü zurückgeben
- internal ContextMenuStrip OpenMenuForDemo(){return OpenMenu();}
+ // Für die Demo-Screenshots: Liste aufklappen und das Menü zurückgeben. AutoClose aus, damit die Hintergrundfläche der
+ // Aufnahme sie nicht schließt (AppFocusChange, ab 1.87); schließen mit Demo.CloseMenu
+ internal ContextMenuStrip OpenMenuForDemo(){return OpenMenu(false);}
  // Für die Demo-Screenshots: Auswahlfeld im aufgeklappten Zustand zeichnen, ohne Menü
  internal void SetOpenForDemo(bool value){open=value;Invalidate();Update();}
- ContextMenuStrip OpenMenu() {
+ ContextMenuStrip OpenMenu(bool autoClose=true) {
   if(Items.Count==0)return null;
   var menu=new ContextMenuStrip();
   menu.Renderer=new SelectRenderer();
@@ -678,6 +682,9 @@ public class ModernSelect:Control {
   int x=0;
   if(origin.X+Width>area.Right)x=Math.Max(area.Left,area.Right-Width)-origin.X;
   if(origin.X+x<area.Left)x=area.Left-origin.X;
+  // Erst hier, nicht beim Anlegen: Das Setzen erzeugt schon das Fensterhandle, HandleCreated (runde Ecken, Schatten)
+  // liefe sonst nie (ab 1.88)
+  menu.AutoClose=autoClose;
   if(up)menu.Show(this,new Point(x,-Ui.Px(4)),ToolStripDropDownDirection.AboveRight);
   else menu.Show(this,new Point(x,Height+Ui.Px(4)),ToolStripDropDownDirection.BelowRight);
   return menu;

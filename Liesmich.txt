@@ -140,6 +140,13 @@ Gespeichert wird das (wie Sprache und Fenster) unter %LOCALAPPDATA%\RDP Pilot\Ei
 Ohne Internet bleibt alles wie gewohnt, es erscheint keine Fehlermeldung.
 
 Versionen
+1.88  Nur intern: Die aufgeklappte Verbindungsliste hat auf den Screenshots wieder runde
+      Ecken, Rahmen und Schatten.
+1.87  Läuft RDP Pilot mit Administratorrechten, öffnen sich Anleitung, Ordner und
+      Internetseiten nur noch, wenn die Windows-Oberfläche nachweislich unter demselben
+      Benutzerkonto läuft; sonst erscheint eine Meldung mit dem Grund. Beim Erstellen der
+      Screenshots bleiben vorhandene Dateien namens Fehler.txt erhalten, und die
+      aufgeklappte Verbindungsliste schließt sich nicht mehr vorzeitig.
 1.86  Lässt sich RDP Pilot nach einem Update nicht wieder starten (z. B. von
       Windows-Sicherheit blockiert), erscheint eine Meldung. Läuft RDP Pilot mit
       Administratorrechten, öffnen sich Anleitung, Ordner und Internetseiten mit
